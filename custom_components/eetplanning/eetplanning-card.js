@@ -1,3 +1,7 @@
+const EETPLANNING_RATING_LABELS = [
+  "", "Niet meer maken", "Viel tegen", "Prima voor de afwisseling",
+  "Zeker vaker eten", "Absolute favoriet"
+];
 class EetplanningCard extends HTMLElement {
   constructor() {
     super();
@@ -57,6 +61,13 @@ class EetplanningCard extends HTMLElement {
     const b=this.node("button",text,cls);
     b.type="button"; b.disabled=disabled||this.busy;
     b.addEventListener("click",fn); return b;
+  }
+  ratingSummary(rating) {
+    if(!Number.isInteger(rating)||rating<1||rating>5) return null;
+    const row=this.node("div",undefined,"rating-summary");
+    row.append(this.node("span","★".repeat(rating)+"☆".repeat(5-rating),"rating-stars"),
+      this.node("span",EETPLANNING_RATING_LABELS[rating],"small"));
+    return row;
   }
   fmt(value,short=false) {
     if(!value) return "";
@@ -324,9 +335,13 @@ class EetplanningCard extends HTMLElement {
       .nav button{flex:1;min-width:0;padding:4px;font-size:12px;background:transparent;color:var(--secondary-text-color)}
       .nav button.active{background:var(--ha-card-background,var(--card-background-color));color:var(--primary-text-color);font-weight:600;box-shadow:0 1px 3px #00000012}
       .primary{background:color-mix(in srgb,var(--primary-color) 15%,var(--card-background-color));color:var(--primary-text-color);font-weight:600}
-      .stars{gap:4px}
-      .stars button{padding:0;flex:1;min-width:0;font-size:24px;color:var(--disabled-text-color,var(--secondary-text-color))}
-      .stars button.selected{color:var(--state-icon-active-color,#e4a126)}
+      .rating-options{display:flex;flex-direction:column;gap:4px;margin:6px 0}
+      .rating-option{display:flex;align-items:center;text-align:left;gap:10px;width:100%;padding:6px 10px;background:var(--secondary-background-color)}
+      .rating-option.selected{background:color-mix(in srgb,var(--primary-color) 12%,var(--card-background-color));box-shadow:inset 0 0 0 1px var(--primary-color)}
+      .rating-stars{font-size:17px;white-space:nowrap;letter-spacing:1px;color:var(--secondary-text-color)}
+      .rating-option.selected .rating-stars,.rating-summary .rating-stars{color:var(--state-icon-active-color,#e4a126)}
+      .rating-label{font-size:13px;flex:1;min-width:0;overflow-wrap:anywhere}
+      .rating-summary{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:4px 0}
       .full{width:100%;margin-top:8px}
       .line{padding:8px 0;border-bottom:1px solid var(--divider-color)}
       .line:last-child{border-bottom:0}
@@ -374,6 +389,7 @@ class EetplanningCard extends HTMLElement {
       for(const x of a.week||[]) {
         const line=this.node("div",undefined,"line");
         line.append(this.node("div",this.fmt(x.date,true),"small"),this.node("div",(x.done?"✓ ":"")+(x.name||"Niet gepland")));
+        const rating=this.ratingSummary(x.rating); if(rating) line.append(rating);
         const link=this.link(x.recipe_url); if(link) line.append(link);
         card.append(line);
       }
@@ -394,19 +410,24 @@ class EetplanningCard extends HTMLElement {
       summary.append(this.node("div",this.fmt(t.date),"small"),this.node("div",t.name||"Niet gepland","title"));
       head.append(this.icon("silverware-fork-knife"),summary); card.append(head);
       if(t.done) {
+        const rating=this.ratingSummary(t.rating); if(rating) card.append(rating);
         card.append(this.node("div","✓ Maaltijd geregistreerd","line"),
           this.node("div","Morgen · "+(a.tomorrow?.name||"Niet gepland"),"small"));
       } else if(canRegister && this.edit) {
         card.append(this.button("← Terug",()=>{this.resetForm();this.error="";this.render();},false,"back"));
         if(t.rating==null) {
           card.append(this.node("div","Beoordeling (optioneel)","small"));
-          const stars=this.node("div",undefined,"row stars");
+          const options=this.node("div",undefined,"rating-options");
           for(let i=1;i<=5;i++) {
-            const selected=i<=(this.rating||0);
-            const b=this.button(selected?"★":"☆",()=>{this.rating=i;this.render();},false,selected?"selected":"");
-            b.setAttribute("aria-label",i+" sterren");b.setAttribute("aria-pressed",String(selected));stars.append(b);
+            const selected=i===this.rating;
+            const b=this.button("",()=>{this.rating=selected?null:i;this.render();},false,"rating-option"+(selected?" selected":""));
+            b.setAttribute("aria-label",i+" sterren: "+EETPLANNING_RATING_LABELS[i]);
+            b.setAttribute("aria-pressed",String(selected));
+            b.append(this.node("span","★".repeat(i)+"☆".repeat(5-i),"rating-stars"),
+              this.node("span",EETPLANNING_RATING_LABELS[i],"rating-label"));
+            options.append(b);
           }
-          card.append(stars);
+          card.append(options);
         }
         const row=this.node("div",undefined,"row");
         row.append(this.node("span","Invriezen"),this.node("span",undefined,"spacer"),
@@ -437,7 +458,7 @@ class EetplanningCard extends HTMLElement {
             card.append(line);
           }
         }
-        if(t.rating) card.append(this.node("div","★ "+t.rating+"/5","small"));
+        const rating=this.ratingSummary(t.rating); if(rating) card.append(rating);
         const link=this.link(t.recipe_url); if(link) card.append(link);
         if(t.ingredients?.length) {
           card.append(this.button(this.details?"Verberg ingrediënten":"Ingrediënten bekijken",()=>{this.details=!this.details;this.render();},false,"full"));
