@@ -25,6 +25,7 @@ class EetplanningCard extends HTMLElement {
     this.popup=null;
     this.popupMode="all";
     this.popupName="";
+    this.freezerSession=new Map();
     this.newItem="";
     this.stockQuery="";
     this.stockCategory="Alle";
@@ -45,7 +46,7 @@ class EetplanningCard extends HTMLElement {
     const shoppingState=value.states[this.config?.shopping_entity];
     const shoppingChanged=shoppingState!==this._shoppingState;
     this._shoppingState=shoppingState;
-    if(shoppingChanged && (this.tab==="shopping"||this.popup) && !this.busy) this.loadShopping();
+    if(shoppingChanged && (this.tab==="shopping"||(this.popup&&this.popup!=="freezer")) && !this.busy) this.loadShopping();
     if(state===this._state) { if(shoppingChanged && (this.tab==="shopping"||this.popup)) this.render(); return; }
     this._state=state;
     const t=state?.attributes?.today;
@@ -70,7 +71,7 @@ class EetplanningCard extends HTMLElement {
   button(text,fn,disabled=false,cls="") {
     const b=this.node("button",text,cls);
     b.type="button"; b.disabled=disabled||this.busy;
-    b.addEventListener("click",fn); return b;
+    b.onclick=fn; return b;
   }
   ratingSummary(rating) {
     if(!Number.isInteger(rating)||rating<1||rating>5) return null;
@@ -167,14 +168,14 @@ class EetplanningCard extends HTMLElement {
       input.type=type;input.value=e[key];input.setAttribute("aria-label",label);
       if(type==="number"){input.min="0";input.max="10000";input.step="1";}
       else input.maxLength=32;
-      input.addEventListener("input",()=>{e[key]=input.value;});
+      input.oninput=event=>{e[key]=event.currentTarget.value;};
       row.append(this.node("span",label),input);card.append(row);
     };
     field("Aantal","quantity","number");field("Eenheid","unit","text");field("Minimum","minimum","number");
     const catRow=this.node("label",undefined,"row");
     const cat=this.node("input",undefined,"spacer");cat.value=e.category;cat.maxLength=60;
     cat.setAttribute("aria-label","Categorie");cat.setAttribute("list","stock-categories");
-    cat.addEventListener("input",()=>{e.category=cat.value;});
+    cat.oninput=event=>{e.category=event.currentTarget.value;};
     const options=this.node("datalist");options.id="stock-categories";
     const categories=new Set(["Droge voorraad","Potten & blikken","Sauzen & kruiden","Dranken","Snacks","Diepvries","Huishouden","Overig",
       ...Object.values(this._state?.attributes?.stock||{}).map(x=>x.category).filter(Boolean)]);
@@ -210,7 +211,8 @@ class EetplanningCard extends HTMLElement {
   }
   openPopup(kind,mode="all") {
     this.popup=kind;this.popupMode=mode;this.stockQuery="";this.stockCategory="Alle";
-    this.stockEditor=null;this.popupName="";this.error="";this.render();this.loadShopping();
+    this.stockEditor=null;this.popupName="";this.error="";
+    this.freezerSession=new Map();this.render();if(kind!=="freezer") this.loadShopping();
   }
   closePopup() {
     if(this.busy) return;
@@ -233,13 +235,15 @@ class EetplanningCard extends HTMLElement {
     if(this.popupMode==="all") {
       const tile=this.button("",()=>this.call("adjust_stock",{name,delta:-1}),q==null||q===0,"product-tile take-tile"+(q===0?" empty":""));
       tile.style.setProperty("--cat",this.categoryMeta(category)[1]);
+      tile.dataset.key=name;
       tile.setAttribute("aria-label",name+": "+(q==null?"nog niet geteld":q+" "+record.unit+" op voorraad")+(q>0?", pak één":""));
       tile.append(this.node("span",name,"product-name"),
         this.node("strong",q==null?"?":String(q),"take-count"),
         this.node("span",q==null?"Nog tellen":q===0?"Op":record.unit,"small"));
       return tile;
     }
-    const tile=this.node("div",undefined,"product-tile");
+    const tile=this.node("div",undefined,"product-tile manage-tile");
+    tile.dataset.key=name;
     tile.style.setProperty("--cat",this.categoryMeta(category)[1]);
     tile.append(this.node("div",name,"product-name"),
       this.node("div",q==null?"Nog tellen":record.unit+" · min. "+record.minimum+(q===0?" · op":q<=record.minimum?" · aanvullen":""),"small"));
@@ -266,6 +270,52 @@ class EetplanningCard extends HTMLElement {
     }
     tile.append(actions);return tile;
   }
+  // Update existing controls in place, rather than replacing the dialog on each HA state change.
+  syncPopupNode(oldNode,newNode) {
+    if(oldNode.nodeType!==newNode.nodeType||oldNode.nodeName!==newNode.nodeName||
+       (oldNode.nodeType===1&&oldNode.dataset.key!==newNode.dataset.key)) {
+      oldNode.replaceWith(newNode);return;
+    }
+    if(oldNode.nodeType===3) {
+      if(oldNode.data!==newNode.data) oldNode.data=newNode.data;
+      return;
+    }
+    if(oldNode.nodeType!==1) return;
+    for(const attr of [...oldNode.attributes]) if(!newNode.hasAttribute(attr.name)) oldNode.removeAttribute(attr.name);
+    for(const attr of [...newNode.attributes]) if(oldNode.getAttribute(attr.name)!==attr.value) oldNode.setAttribute(attr.name,attr.value);
+    for(const event of ["onclick","oninput","onkeydown","onchange"]) oldNode[event]=newNode[event];
+    if(oldNode.tagName==="INPUT"&&oldNode.value!==newNode.value) oldNode.value=newNode.value;
+    const before=[...oldNode.childNodes],after=[...newNode.childNodes];
+    for(let i=0;i<after.length;i++){
+      if(before[i]) this.syncPopupNode(before[i],after[i]);
+      else oldNode.append(after[i]);
+    }
+    for(let i=after.length;i<before.length;i++) before[i].remove();
+  }
+  renderFreezerPopup(body,a) {
+    const current=new Map((a.freezer||[]).map(x=>[x.batch_id,x]));
+    // Keep an emptied batch in the same slot until the popup is closed.
+    for(const [id,batch] of current) this.freezerSession.set(id,batch);
+    const total=[...current.values()].reduce((sum,x)=>sum+x.portions,0);
+    body.append(this.node("div",total+" portie(s) · tik op een gerecht om één portie te pakken","small"));
+    const results=this.node("div",undefined,"popup-results");
+    const grid=this.node("div",undefined,"product-grid freezer-grid");
+    const expiring=new Set((a.expiring||[]).map(x=>x.batch_id));
+    for(const [id,batch] of this.freezerSession) {
+      const q=current.get(id)?.portions||0;
+      const tile=this.button("",()=>this.call("consume_freezer",{batch_id:id,portions:1}),q===0,"product-tile freezer-tile"+(q===0?" empty":""));
+      tile.dataset.key=id;
+      tile.style.setProperty("--cat",this.categoryMeta("Diepvries")[1]);
+      tile.setAttribute("aria-label",batch.name+", "+q+" porties");
+      tile.append(this.node("span",batch.name,"product-name"),this.node("strong",String(q),"take-count"),
+        this.node("span","Ingevroren "+batch.frozen_on,"small"),
+        this.node("span","Richtdatum "+batch.quality_date,"small"),
+        this.node("span",q===0?"Op":expiring.has(id)?"Binnenkort gebruiken":"Tik om te pakken",expiring.has(id)&&q>0?"small warn":"small"));
+      grid.append(tile);
+    }
+    if(!this.freezerSession.size) results.append(this.node("div","Geen porties op voorraad","small"));
+    results.append(grid);body.append(results);
+  }
   renderPopup(dialog,a) {
     const oldBody=dialog.querySelector(".popup-body");
     const scroll=oldBody?.scrollTop||0;
@@ -280,15 +330,17 @@ class EetplanningCard extends HTMLElement {
     const focused=active&&dialog.contains(active)?active.getAttribute("aria-label"):null;
     const selection=focused&&active.tagName==="INPUT"&&active.type!=="number"?[active.selectionStart,active.selectionEnd]:null;
     const header=this.node("div",undefined,"popup-header");
-    const title=this.popup==="shopping"?"Boodschappen toevoegen":"Voorraad";
+    const title=this.popup==="shopping"?"Boodschappen toevoegen":this.popup==="freezer"?"Vriezer":"Voorraad";
     const close=this.button("×",()=>this.closePopup(),false,"step");
     close.setAttribute("aria-label","Popup sluiten");
     header.append(this.node("div",title,"title spacer"),close);
     const body=this.node("div",undefined,"popup-body");
-    const status=this.node("div",this.error||(this.shoppingError?"Boodschappen: "+this.shoppingError:""),"popup-status warn");
+    const status=this.node("div",this.error||(this.popup!=="freezer"&&this.shoppingError?"Boodschappen: "+this.shoppingError:""),"popup-status warn");
     status.setAttribute("role","status");
     body.append(status);
-    if(this.popup==="stock"&&this.stockEditor) {
+    if(this.popup==="freezer") {
+      this.renderFreezerPopup(body,a);
+    } else if(this.popup==="stock"&&this.stockEditor) {
       const editor=this.node("div",undefined,"popup-results");
       this.renderStockEditor(editor);
       body.append(editor);
@@ -333,6 +385,7 @@ class EetplanningCard extends HTMLElement {
             else {
               const listed=this.onList(name);
               const b=this.button("",()=>this.addShopping(name),listed||this.shoppingLoading||!this.shoppingItems,"product-tile shopping-tile");
+              b.dataset.key=name;
               b.style.setProperty("--cat",this.categoryMeta(category)[1]);
               b.append(this.icon(listed?"check-circle":"plus-circle-outline"),this.node("span",name,"product-name"));
               b.append(this.node("span",listed?"Op lijst":"Toevoegen","small shopping-status"));
@@ -344,15 +397,15 @@ class EetplanningCard extends HTMLElement {
         if(!found) results.append(this.node("div","Geen producten gevonden","small"));
         results.scrollTop=position;
       };
-      search.addEventListener("input",()=>{this.stockQuery=search.value;update();results.scrollTop=0;});update();
+      search.oninput=e=>{this.stockQuery=e.currentTarget.value;const live=e.currentTarget.closest(".popup-body")?.querySelector(".popup-results");if(live)live.scrollTop=0;this.render();};update();
       if(this.popup==="shopping"||this.popupMode==="manage") {
         const addRow=this.node("div",undefined,"row");
         const input=this.node("input",undefined,"spacer");
         input.placeholder=this.popup==="stock"?"Nieuw voorraadproduct…":"Ander product…";
         input.maxLength=100;input.value=this.popupName;input.setAttribute("aria-label","Nieuw product");
-        input.addEventListener("input",()=>{this.popupName=input.value;});
+        input.oninput=e=>{this.popupName=e.currentTarget.value;};
         const add=()=>{
-          const name=input.value.trim();if(!name)return;
+          const name=this.popupName.trim();if(!name)return;
           if(this.popup==="shopping"){
             if(!this.onList(name)&&this.shoppingItems) {this.popupName="";this.addShopping(name);}
           } else {
@@ -362,14 +415,19 @@ class EetplanningCard extends HTMLElement {
             this.popupName="";this.editStock(name,{quantity:null,unit:"verpakking",minimum:1,category:this.stockCategory==="Alle"?"Overig":this.stockCategory});
           }
         };
-        input.addEventListener("keydown",e=>{if(e.key==="Enter")add();});
+        input.onkeydown=e=>{if(e.key==="Enter")add();};
         addRow.append(input,this.button("+",add,this.popup==="shopping"&&(this.shoppingLoading||!this.shoppingItems),"step"));body.append(addRow);
       }
     }
     const footer=this.node("div",undefined,"popup-footer");
     footer.append(this.button("Gereed",()=>this.closePopup(),false,"primary full"));
-    dialog.replaceChildren(header,body,footer);
-    body.scrollTop=sameView?scroll:0;
+    const nextNodes=[header,body,footer];
+    if(sameView&&dialog.children.length===3) {
+      const previous=[...dialog.children];
+      nextNodes.forEach((node,i)=>this.syncPopupNode(previous[i],node));
+    } else dialog.replaceChildren(...nextNodes);
+    const liveBody=dialog.querySelector(".popup-body");
+    if(liveBody) liveBody.scrollTop=sameView?scroll:0;
     const newResults=dialog.querySelector(".popup-results");
     if(newResults) newResults.scrollTop=sameView?resultsScroll:0;
     const newCategories=dialog.querySelector(".category-row");
@@ -387,11 +445,12 @@ class EetplanningCard extends HTMLElement {
     }
     let dialog=existing;
     if(dialog){
-      this.shadowRoot.querySelector("style")?.replaceWith(css);
+      const style=this.shadowRoot.querySelector("style");
+      if(style&&style.textContent!==css.textContent) style.textContent=css.textContent;
       this.shadowRoot.querySelector("ha-card")?.replaceWith(card);
     } else {
       dialog=this.node("dialog",undefined,"eet-popup");
-      dialog.setAttribute("aria-label",this.popup==="shopping"?"Boodschappen toevoegen":"Voorraad");
+      dialog.setAttribute("aria-label",this.popup==="shopping"?"Boodschappen toevoegen":this.popup==="freezer"?"Vriezer":"Voorraad");
       dialog.addEventListener("cancel",e=>{e.preventDefault();this.closePopup();});
       this.shadowRoot.replaceChildren(css,card,dialog);
     }
@@ -482,21 +541,21 @@ class EetplanningCard extends HTMLElement {
       .freezer-link ha-icon{--mdc-icon-size:18px}
       .chips{display:flex;flex-wrap:wrap;gap:4px;margin:6px 0}
       .chip{font-size:12px}
-      .eet-popup{padding:0;border:1px solid var(--divider-color);border-radius:var(--ha-card-border-radius,16px);color:var(--primary-text-color);background:var(--ha-card-background,var(--card-background-color,#fff));width:min(720px,calc(100vw - 24px));max-width:calc(100vw - 24px);height:min(640px,calc(100vh - 24px));height:min(640px,calc(100dvh - 24px));max-height:calc(100vh - 24px);max-height:calc(100dvh - 24px);box-sizing:border-box;overflow:hidden}
+      .eet-popup{position:fixed;inset:50% auto auto 50%;transform:translate(-50%,-50%);margin:0;padding:0;border:1px solid var(--divider-color);border-radius:var(--ha-card-border-radius,16px);color:var(--primary-text-color);background:var(--ha-card-background,var(--card-background-color,#fff));width:min(720px,calc(100vw - 24px));max-width:calc(100vw - 24px);height:min(640px,calc(100vh - 24px));height:min(640px,calc(100dvh - 24px));max-height:calc(100vh - 24px);max-height:calc(100dvh - 24px);box-sizing:border-box;overflow:hidden}
       .eet-popup[open]{display:flex;flex-direction:column}
       .eet-popup::backdrop{background:rgba(0,0,0,.50)}
       .popup-header,.popup-footer{padding:10px 16px;flex-shrink:0}
       .popup-header{display:flex;align-items:center;gap:8px;border-bottom:1px solid var(--divider-color)}
-      .popup-body{padding:8px 16px 12px;flex:1;display:flex;flex-direction:column;overflow:hidden;min-height:0;overscroll-behavior:contain}
+      .popup-body{padding:8px 16px 12px;flex:1 1 0;display:flex;flex-direction:column;overflow:hidden;min-height:0;overscroll-behavior:contain}
       .popup-body > :not(.popup-results){flex-shrink:0}
       .popup-body > .small{min-height:18px;line-height:18px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
       .popup-status{height:18px;line-height:18px;font-size:12px;overflow:auto;white-space:nowrap;scrollbar-width:none}
-      .popup-results{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable;padding:0 2px 6px}
+      .popup-results{flex:1 1 0;min-height:0;overflow:auto;overflow-anchor:none;overscroll-behavior:contain;scrollbar-gutter:stable;padding:0 2px 6px}
       .popup-results > .shopping-group:first-child{margin-top:4px}
       @media(max-height:440px){.popup-body{overflow:auto;display:block}.popup-results{overflow:visible}.popup-body > .small{white-space:normal}}
       .popup-footer{border-top:1px solid var(--divider-color)}
       .popup-footer .full{margin-top:0}
-      .category-row{display:flex;gap:8px;overflow-x:auto;padding:5px 1px 9px;margin:6px 0;scrollbar-width:thin}
+      .category-row{display:flex;gap:8px;min-height:78px;overflow-x:auto;padding:5px 1px 9px;margin:6px 0;scrollbar-width:thin}
       .category-tile{width:64px;height:64px;flex:0 0 64px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;padding:4px;background:var(--secondary-background-color);background:color-mix(in srgb,var(--cat) 16%,var(--card-background-color));border:2px solid transparent}
       .category-tile.current{border-color:var(--cat);background:color-mix(in srgb,var(--cat) 27%,var(--card-background-color))}
       .category-tile ha-icon{color:var(--cat);--mdc-icon-size:22px}
@@ -506,13 +565,20 @@ class EetplanningCard extends HTMLElement {
       .product-tile{box-sizing:border-box;border:1px solid var(--divider-color);border-top:3px solid var(--cat);background:var(--secondary-background-color);background:color-mix(in srgb,var(--cat) 8%,var(--card-background-color));border-radius:12px;padding:10px;display:flex;flex-direction:column;gap:5px;min-width:0}
       .product-name{font-weight:600;font-size:13px;overflow-wrap:anywhere}
       .take-tile{height:88px;min-height:88px;align-items:center;justify-content:center;text-align:center;padding:6px;gap:2px;touch-action:manipulation}
-      .take-tile:active:not(:disabled){background:color-mix(in srgb,var(--cat) 32%,var(--card-background-color));transform:scale(.97)}
+      .take-tile:active:not(:disabled){background:color-mix(in srgb,var(--cat) 32%,var(--card-background-color))}
       .take-tile.empty{opacity:.55}
       .take-count{font-size:22px;line-height:1.15;font-variant-numeric:tabular-nums}
+      .manage-tile{height:186px;overflow:hidden}
+      .manage-tile .product-name{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;line-height:1.2;min-height:32px}
+      .manage-tile > .small{min-height:32px;max-height:32px;overflow:hidden}
       .tile-actions{display:flex;align-items:center;justify-content:center;gap:4px;margin-top:auto;flex-wrap:wrap}
       .tile-actions button{background:var(--card-background-color);min-width:44px}
-      .tile-links{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:2px}
+      .tile-links{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:2px;min-height:36px}
       .tile-links button{font-size:12px;min-height:36px}
+      .freezer-grid{grid-template-columns:repeat(auto-fill,minmax(min(158px,100%),1fr))}
+      .freezer-tile{height:150px;min-height:150px;align-items:center;justify-content:center;text-align:center;padding:6px;gap:3px;touch-action:manipulation}
+      .freezer-tile .product-name{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;line-height:1.2}
+      .freezer-tile .small{font-size:11px;white-space:nowrap}
       .shopping-tile{height:92px;min-height:92px;align-items:center;justify-content:center;text-align:center;padding:6px;gap:3px;touch-action:manipulation}
       .shopping-tile ha-icon{color:var(--cat);--mdc-icon-size:22px;flex-shrink:0}
       .take-tile .product-name,.shopping-tile .product-name{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;line-height:1.2}
@@ -534,7 +600,7 @@ class EetplanningCard extends HTMLElement {
     card.append(nav);
     if(a.expiring?.length) {
       const n=a.expiring.reduce((sum,x)=>sum+x.portions,0);
-      card.append(this.button(n+" portie(s) binnenkort op",()=>{this.tab="freezer";this.render();},false,"warn full"));
+      card.append(this.button(n+" portie(s) binnenkort op",()=>this.openPopup("freezer"),false,"warn full"));
     }
     if(this.error) card.append(this.node("div",this.error,"warn"));
     if(this.tab==="shopping") {
@@ -545,15 +611,6 @@ class EetplanningCard extends HTMLElement {
         line.append(this.node("div",this.fmt(x.date,true),"small"),this.node("div",(x.done?"✓ ":"")+(x.name||"Niet gepland")));
         const rating=this.ratingSummary(x.rating); if(rating) line.append(rating);
         const link=this.link(x.recipe_url); if(link) line.append(link);
-        card.append(line);
-      }
-    } else if(this.tab==="freezer") {
-      card.append(this.button("← Vandaag",()=>this.openTab("today"),false,"back"));
-      if(!total) card.append(this.node("div","Geen porties op voorraad"));
-      for(const x of a.freezer||[]) {
-        const line=this.node("div",undefined,"line");
-        line.append(this.node("div",x.name+" · "+x.portions+" portie(s)"),this.node("div","Ingevroren "+this.fmt(x.frozen_on,true)+" · richtdatum "+x.quality_date,"small"));
-        line.append(this.button("1 portie eruit",()=>this.call("consume_freezer",{batch_id:x.batch_id,portions:1}),false,"full"));
         card.append(line);
       }
     } else {
@@ -616,7 +673,7 @@ class EetplanningCard extends HTMLElement {
       }
     }
     if(this.tab==="today"&&!this.edit) {
-      const freezerLink=this.button("",()=>this.openTab("freezer"),false,"freezer-link");
+      const freezerLink=this.button("",()=>this.openPopup("freezer"),false,"freezer-link");
       freezerLink.append(this.icon("snowflake"),this.node("span","Vriezer · "+total+" portie(s)"));
       const stockLink=this.button("",()=>this.openPopup("stock","all"),false,"freezer-link");
       stockLink.append(this.icon("package-variant-closed"),this.node("span","Iets uit voorraad pakken"));

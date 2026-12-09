@@ -1,6 +1,6 @@
 # Eetplanning for Home Assistant
 
-Early development version 0.1.9. Local recipes, ratings, date-based meal planning and freezer batches with a compact Lovelace card. No cloud API or personal data in this repository.
+Early development version 0.1.10. Local recipes, ratings, date-based meal planning and freezer batches with a compact Lovelace card. No cloud API or personal data in this repository.
 
 ## Installation (development preview)
 
@@ -77,3 +77,7 @@ Inventory and shopping popups use a fixed height of up to 640 px, constrained to
 ### Stable dashboard resource URL
 
 From v0.1.9 onward, use `/eetplanning/eetplanning-card.js` without a version suffix. The integration serves only the public card JavaScript with `Cache-Control: no-store, max-age=0` and loads the installed file at HA startup. Existing versioned URLs still work, but remove their suffix once to use the permanent URL. After future HACS downloads, restart HA and reload the dashboard. Already-open pages still run their existing module until reloaded; if a WebView or proxy retains an older copy, clear its frontend cache once. No household data is served by this public asset endpoint.
+
+### Stable popup rendering and freezer
+
+Dialogs are explicitly fixed and centered in the viewport. Existing popup controls are updated in place on data changes, scroll positions are retained, and stock management tiles have fixed heights. The freezer shortcut and expiry warning open a freezer modal; tap a batch to take one portion. Empty batches remain in their original slot until closing the modal to avoid accidental taps on shifted items. Verify behavior on the target display.
