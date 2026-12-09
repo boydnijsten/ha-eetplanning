@@ -135,6 +135,18 @@ class ModelTests(unittest.TestCase):
         self.assertEqual(model.snapshot(data, self.today)["stock"]["Rice"]["quantity"], 4)
         self.assertFalse(model.snapshot(data, self.today)["today"]["stock_items"][0]["recorded"])
 
+    def test_fractional_stock_and_pack_price(self):
+        data = model.change(self.data, "set_stock", {"name": "Potatoes", "quantity": 3, "unit": "kg", "step": 0.5, "package_size": 1, "package_price": 2, "comparison_unit": "kg"}, self.today)
+        data = model.change(data, "adjust_stock", {"name": "Potatoes", "steps": -1, "undo_id": "tap"}, self.today)
+        self.assertEqual(model.snapshot(data, self.today)["stock"]["Potatoes"]["quantity"], 2.5)
+        data = model.change(data, "undo_inventory", {"undo_id": "tap"}, self.today)
+        self.assertEqual(model.snapshot(data, self.today)["stock"]["Potatoes"]["quantity"], 3)
+        data = model.change(data, "set_stock", {"name": "Cola", "quantity": 2, "unit": "bottle", "step": 1, "package_size": 6, "package_price": 9, "comparison_size": 1.5, "comparison_unit": "liter"}, self.today)
+        data = model.change(data, "adjust_stock", {"name": "Cola", "packages": 1}, self.today)
+        record = model.snapshot(data, self.today)["stock"]["Cola"]
+        self.assertEqual(record["quantity"], 8)
+        self.assertEqual(record["unit_price"], 1)
+
 
 if __name__ == "__main__":
     unittest.main()

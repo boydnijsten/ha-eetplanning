@@ -3,6 +3,7 @@ from copy import deepcopy
 from datetime import date, timedelta
 from calendar import monthrange
 from uuid import uuid4
+from decimal import Decimal, InvalidOperation
 from urllib.parse import urlsplit
 
 
@@ -39,6 +40,24 @@ def integer(value, low, high):
     if type(value) is not int or not low <= value <= high:
         raise ValueError(f"Expected integer {low}–{high}")
     return value
+
+
+def stock_number(value, low=0, high=1000000, places=3):
+    if type(value) not in (int, float):
+        raise ValueError("Expected numeric quantity")
+    try:
+        n = Decimal(str(value))
+        if not n.is_finite() or not Decimal(str(low)) <= n <= Decimal(str(high)):
+            raise ValueError("Quantity out of range")
+        if n != n.quantize(Decimal(1).scaleb(-places)):
+            raise ValueError("Too many decimal places")
+    except InvalidOperation as err:
+        raise ValueError("Invalid quantity") from err
+    return int(n) if n == n.to_integral_value() else float(n)
+
+
+def stock_add(value, delta):
+    return float(Decimal(str(value)) + Decimal(str(delta)))
 
 
 def quality_date(frozen):
@@ -78,12 +97,23 @@ def default_stock_category(name):
 def stock_record(data, name):
     """Normalize legacy status strings without inventing a quantity."""
     value = data.get("stock", {}).get(name)
-    if isinstance(value, dict):
-        return {"quantity": value.get("quantity"), "unit": value.get("unit", "verpakking"),
-                "minimum": value.get("minimum", 1),
-                "category": value.get("category") or default_stock_category(name)}
-    return {"quantity": 0 if value == "out" else None, "unit": "verpakking", "minimum": 1,
-            "category": default_stock_category(name)}
+    v = value if isinstance(value, dict) else {}
+    unit = v.get("unit", "verpakking")
+    return {"quantity": v.get("quantity", 0 if value == "out" else None),
+            "unit": unit, "minimum": v.get("minimum", 1),
+            "category": v.get("category") or default_stock_category(name),
+            "step": v.get("step", 1), "package_size": v.get("package_size", 1),
+            "package_unit": v.get("package_unit", "verpakking"),
+            "package_price": v.get("package_price"),
+            "comparison_size": v.get("comparison_size", 1),
+            "comparison_unit": v.get("comparison_unit") or unit,
+            "comparison_group": v.get("comparison_group") or name}
+
+
+def priced_stock(data, name):
+    r = stock_record(data, name)
+    price = r["package_price"]
+    return {**r, "unit_price": None if price is None else round(price / (r["package_size"] * r["comparison_size"]), 4)}
 
 
 def stock_names(data):
@@ -120,7 +150,7 @@ def change(current, operation, p, today):
             data["freezer"][key] = deepcopy(action["before"])
         else:
             name = action["key"]
-            if stock_record(data, name) != action["after"]:
+            if stock_record(data, name) != stock_record({"stock": {name: action["after"]}}, name):
                 raise ValueError("Stock changed; undo the later action first")
             if action["type"] == "meal":
                 d = action["date"]
@@ -131,7 +161,7 @@ def change(current, operation, p, today):
                 if used.get(name) != action["meal_after"]:
                     raise ValueError("Meal registration changed")
                 del used[name]
-            data.setdefault("stock", {})[name] = deepcopy(action["before"])
+            data.setdefault("stock", {})[name] = stock_record({"stock": {name: action["before"]}}, name)
         action["undone"] = True
     elif operation == "upsert_recipe":
         key = string(p["recipe_id"], 64)
@@ -248,12 +278,22 @@ def change(current, operation, p, today):
         if "unit" in p:
             record["unit"] = string(p["unit"], 32)
         if "minimum" in p:
-            record["minimum"] = integer(p["minimum"], 0, 10000)
+            record["minimum"] = stock_number(p["minimum"])
+        for field in ("step", "package_size", "comparison_size"):
+            if field in p:
+                record[field] = stock_number(p[field], 0.001)
+        for field in ("package_unit", "comparison_unit", "comparison_group"):
+            if field in p:
+                record[field] = string(p[field], 100 if field == "comparison_group" else 32)
+        if "unit" in p and "comparison_unit" not in p and record["comparison_size"] == 1:
+            record["comparison_unit"] = record["unit"]
+        if "package_price" in p:
+            record["package_price"] = None if p["package_price"] is None else stock_number(p["package_price"], 0, 100000, 2)
         if "category" in p:
             record["category"] = string(p["category"], 60)
         if "quantity" in p:
             value = p["quantity"]
-            record["quantity"] = None if value is None else integer(value, 0, 10000)
+            record["quantity"] = None if value is None else stock_number(value)
         elif "status" in p:
             status = p["status"]
             if status not in ("unknown", "stocked", "low", "out"):
@@ -268,10 +308,15 @@ def change(current, operation, p, today):
     elif operation == "adjust_stock":
         name = string(p["name"], 100)
         record = stock_record(data, name)
-        delta = integer(p["delta"], -10000, 10000)
+        if "steps" in p:
+            delta = float(Decimal(str(record["step"])) * integer(p["steps"], -1000, 1000))
+        elif "packages" in p:
+            delta = float(Decimal(str(record["package_size"])) * integer(p["packages"], -1000, 1000))
+        else:
+            delta = stock_number(p["delta"], -1000000)
         if record["quantity"] is None:
             raise ValueError("Count the stock first")
-        record["quantity"] = integer(record["quantity"] + delta, 0, 10000)
+        record["quantity"] = stock_number(stock_add(record["quantity"], delta))
         data.setdefault("stock", {})[name] = record
     elif operation == "record_stock_use":
         d = day(p.get("date", today))
@@ -289,10 +334,10 @@ def change(current, operation, p, today):
         if mode == "empty":
             record["quantity"] = 0
         elif mode == "use":
-            amount = integer(p.get("amount", 1), 1, 10000)
+            amount = stock_number(p.get("amount", record["step"]), 0.001)
             if record["quantity"] is None:
                 raise ValueError("Count the stock first, or mark it empty")
-            record["quantity"] = integer(record["quantity"] - amount, 0, 10000)
+            record["quantity"] = stock_number(stock_add(record["quantity"], -amount))
         else:
             raise ValueError("Unknown stock use mode")
         data.setdefault("stock", {})[name] = record
@@ -348,7 +393,7 @@ def snapshot(data, today, after_dinner=False):
     freezer.sort(key=lambda x: (x["quality_date"], x["frozen_on"], x["batch_id"]))
     limit = (d + timedelta(days=14)).isoformat()
     preferences = data.get("preferences", {})
-    stock = {name: stock_record(data, name) for name in stock_names(data)}
+    stock = {name: priced_stock(data, name) for name in stock_names(data)}
     favorites = list(dict.fromkeys([*stock, *[x for x in preferences.get("shopping_favorites", []) if isinstance(x, str)]]))
     return {"stock": stock, "shopping_favorites": favorites, "today": planned(today), "tomorrow": planned((d + timedelta(days=1)).isoformat()),
             "week": [planned((monday + timedelta(days=i)).isoformat()) for i in range(7)],

@@ -172,22 +172,29 @@ class EetplanningCard extends HTMLElement {
     if(name && !this.onList(name)) this.shoppingAction("add_item",{item:name,description:"Vaste boodschappen"});
   }
   editStock(name,record) {
-    this.stockEditor={name,quantity:record.quantity??"",unit:record.unit||"verpakking",minimum:record.minimum??1,category:record.category||"Overig"};
+    this.stockEditor={name,quantity:record.quantity??"",unit:record.unit||"verpakking",minimum:record.minimum??1,category:record.category||"Overig",
+      step:record.step??1,package_size:record.package_size??1,package_unit:record.package_unit||"verpakking",package_price:record.package_price??"",
+      comparison_size:record.comparison_size??1,comparison_unit:record.comparison_unit||record.unit||"verpakking",comparison_group:record.comparison_group||name};
     this.render();
   }
   renderStockEditor(card) {
     const e=this.stockEditor;
     card.append(this.node("div",e.name,"title"));
-    const field=(label,key,type)=>{
+    const field=(label,key,type,min=0,step="0.001")=>{
       const row=this.node("label",undefined,"row");
       const input=this.node("input",undefined,"spacer");
       input.type=type;input.value=e[key];input.setAttribute("aria-label",label);
-      if(type==="number"){input.min="0";input.max="10000";input.step="1";}
-      else input.maxLength=32;
+      if(type==="number"){input.min=String(min);input.max="1000000";input.step=step;input.inputMode="decimal";}
+      else input.maxLength=key==="comparison_group"?100:32;
       input.oninput=event=>{e[key]=event.currentTarget.value;};
       row.append(this.node("span",label),input);card.append(row);
     };
-    field("Aantal","quantity","number");field("Eenheid","unit","text");field("Minimum","minimum","number");
+    card.append(this.node("div","Voorraad in losse eenheden, niet in verpakkingen.","small"));
+    field("Voorraad","quantity","number");field("Eenheid","unit","text");field("Stapgrootte","step","number",0.001);
+    field("Minimumvoorraad","minimum","number");field("Inhoud per verpakking","package_size","number",0.001);field("Verpakkingstype","package_unit","text");
+    field("Prijs per verpakking (€)","package_price","number",0,"0.01");
+    card.append(this.node("div","Prijsvergelijking: 1 fles bevat bijvoorbeeld 1,5 liter; 1 kg aardappelen is 1 kg.","small"));
+    field("Vergelijkingsgroep","comparison_group","text");field("Vergelijkingseenheid","comparison_unit","text");field("Inhoud per losse eenheid","comparison_size","number",0.001);
     const catRow=this.node("label",undefined,"row");
     const cat=this.node("input",undefined,"spacer");cat.value=e.category;cat.maxLength=60;
     cat.setAttribute("aria-label","Categorie");cat.setAttribute("list","stock-categories");
@@ -200,11 +207,14 @@ class EetplanningCard extends HTMLElement {
     const row=this.node("div",undefined,"row");
     row.append(this.button("Annuleren",()=>{this.stockEditor=null;this.render();}),
       this.button("Opslaan",async()=>{
-        const valid=v=>v!==""&&Number.isInteger(Number(v))&&Number(v)>=0&&Number(v)<=10000;
-        if((e.quantity!==""&&!valid(e.quantity))||!valid(e.minimum)||!String(e.unit).trim()||!String(e.category).trim()){
-          this.error="Vul hele aantallen en een eenheid in";this.render();return;
+        const valid=(v,min=0,places=3,max=1000000)=>String(v).trim()!==""&&Number.isFinite(Number(v))&&Number(v)>=min&&Number(v)<=max&&Math.abs(Number(v)*10**places-Math.round(Number(v)*10**places))<0.00001;
+        if((e.quantity!==""&&!valid(e.quantity))||!valid(e.minimum)||!valid(e.step,0.001)||!valid(e.package_size,0.001)||!valid(e.comparison_size,0.001)||
+          (e.package_price!==""&&!valid(e.package_price,0,2,100000))||![e.unit,e.category,e.package_unit,e.comparison_unit,e.comparison_group].every(v=>String(v).trim())){
+          this.error="Controleer de aantallen, stapgrootte en eenheden";this.render();return;
         }
-        const ok=await this.call("set_stock",{name:e.name,quantity:e.quantity===""?null:Number(e.quantity),unit:e.unit,minimum:Number(e.minimum),category:e.category});
+        const ok=await this.call("set_stock",{name:e.name,quantity:e.quantity===""?null:Number(e.quantity),unit:e.unit,minimum:Number(e.minimum),category:e.category,
+          step:Number(e.step),package_size:Number(e.package_size),package_unit:e.package_unit,package_price:e.package_price===""?null:Number(e.package_price),
+          comparison_size:Number(e.comparison_size),comparison_unit:e.comparison_unit,comparison_group:e.comparison_group});
         if(ok){this.stockEditor=null;this.render();}
       },false,"primary"));
     card.append(row);
@@ -248,13 +258,15 @@ class EetplanningCard extends HTMLElement {
   }
   popupStockTile(name,record,category,t,isMeal) {
     const q=record.quantity;
+    const step=record.step??1,pack=record.package_size??1;
+    const fmt=n=>Number(n).toLocaleString("nl-NL",{maximumFractionDigits:3,useGrouping:false});
     if(this.popupMode==="all") {
-      const tile=this.button("",()=>this.call("adjust_stock",{name,delta:-1}),q==null||q===0,"product-tile take-tile"+(q===0?" empty":""));
+      const tile=this.button("",()=>this.call("adjust_stock",{name,steps:-1}),q==null||q<step,"product-tile take-tile"+(q===0?" empty":""));
       tile.style.setProperty("--cat",this.categoryMeta(category)[1]);
       tile.dataset.key=name;
-      tile.setAttribute("aria-label",name+": "+(q==null?"nog niet geteld":q+" "+record.unit+" op voorraad")+(q>0?", pak één":""));
+      tile.setAttribute("aria-label",name+": "+(q==null?"nog niet geteld":q+" "+record.unit+" op voorraad")+(q>=step?", pak "+fmt(step):""));
       tile.append(this.node("span",name,"product-name"),
-        this.node("strong",q==null?"?":String(q),"take-count"),
+        this.node("strong",q==null?"?":fmt(q),"take-count"),
         this.node("span",q==null?"Nog tellen":q===0?"Op":record.unit,"small"));
       return tile;
     }
@@ -262,23 +274,28 @@ class EetplanningCard extends HTMLElement {
     tile.dataset.key=name;
     tile.style.setProperty("--cat",this.categoryMeta(category)[1]);
     tile.append(this.node("div",name,"product-name"),
-      this.node("div",q==null?"Nog tellen":record.unit+" · min. "+record.minimum+(q===0?" · op":q<=record.minimum?" · aanvullen":""),"small"));
+      this.node("div",q==null?"Nog tellen":record.unit+" · stap "+fmt(step)+" · min. "+fmt(record.minimum)+(q===0?" · op":q<=record.minimum?" · aanvullen":""),"small"));
     const row=this.node("div",undefined,"tile-actions");
-    const count=this.node("strong",q==null?"?":String(q),"count");
+    const count=this.node("strong",q==null?"?":fmt(q),"count");
     if(isMeal) {
       row.append(count);
       if(record.recorded) row.append(this.node("span","✓","small"));
       else {
         const use=mode=>this.call("record_stock_use",{date:t.date,recipe_id:t.recipe_id,name,mode});
-        row.append(this.button("−1",()=>use("use"),q==null||q===0,"step"),this.button("Op",()=>use("empty")));
+        row.append(this.button("−"+fmt(step),()=>use("use"),q==null||q<step,"step"),this.button("Op",()=>use("empty")));
       }
     } else {
-      row.append(this.button("−",()=>this.call("adjust_stock",{name,delta:-1}),q==null||q===0,"step"),count,
-        this.button("+",()=>q==null?this.editStock(name,record):this.call("adjust_stock",{name,delta:1}),q>=10000,"step"));
+      const minus=this.button("−",()=>this.call("adjust_stock",{name,steps:-1}),q==null||q<step,"step");
+      const plus=this.button("+",()=>this.call("adjust_stock",{name,steps:1}),q==null||q+step>1000000,"step");
+      const settings=this.button("",()=>this.editStock(name,record),false,"step");
+      settings.append(this.icon("cog-outline"));settings.setAttribute("aria-label","Instellingen "+name);
+      minus.setAttribute("aria-label","Verlaag "+name+" met "+fmt(step));plus.setAttribute("aria-label","Verhoog "+name+" met "+fmt(step));
+      row.classList.add("three-controls");tile.append(count);row.append(minus,plus,settings);
     }
     tile.append(row);
     const actions=this.node("div",undefined,"tile-links");
-    if(!isMeal) actions.append(this.button(q==null?"Tellen":"Wijzigen",()=>this.editStock(name,record),false,"back"));
+    if(!isMeal&&pack!==step) actions.append(this.button("+"+fmt(pack)+" ("+(record.package_unit||"verpakking")+")",()=>this.call("adjust_stock",{name,packages:1}),q==null||q+pack>1000000,"back"));
+    if(!isMeal&&record.unit_price!=null) actions.append(this.node("span","€ "+fmt(record.unit_price)+"/"+record.comparison_unit,"small"));
     if(isMeal&&record.recorded) actions.append(this.node("span","✓ Bijgewerkt","small"));
     if(q!=null&&q<=record.minimum) {
       const listed=this.onList(name);
@@ -478,6 +495,13 @@ class EetplanningCard extends HTMLElement {
       dialog.addEventListener("cancel",e=>{e.preventDefault();this.closePopup();});
       this.shadowRoot.replaceChildren(css,card,dialog);
     }
+    // Lock both dimensions in pixels for this opening, independent of content and browser chrome.
+    if(!dialog.dataset.lockedHeight) {
+      const height=Math.max(160,Math.min(640,window.innerHeight-24));
+      const width=Math.max(160,Math.min(720,window.innerWidth-24));
+      for(const [key,value] of [["height",height],["min-height",height],["max-height",height],["width",width],["min-width",width],["max-width",width]]) dialog.style.setProperty(key,value+"px","important");
+      dialog.dataset.lockedHeight=String(height);
+    }
     this.renderPopup(dialog,a);
     if(!dialog.open) {
       const show=()=>{
@@ -566,7 +590,8 @@ class EetplanningCard extends HTMLElement {
       .chips{display:flex;flex-wrap:wrap;gap:4px;margin:6px 0}
       .chip{font-size:12px}
       .eet-popup{position:fixed;inset:50% auto auto 50%;transform:translate(-50%,-50%);margin:0;padding:0;border:1px solid var(--divider-color);border-radius:var(--ha-card-border-radius,16px);color:var(--primary-text-color);background:var(--ha-card-background,var(--card-background-color,#fff));width:min(720px,calc(100vw - 24px));max-width:calc(100vw - 24px);height:min(640px,calc(100vh - 24px));height:min(640px,calc(100dvh - 24px));max-height:calc(100vh - 24px);max-height:calc(100dvh - 24px);box-sizing:border-box;overflow:hidden}
-      .eet-popup[open]{display:flex;flex-direction:column}
+      .eet-popup[open]{display:grid;grid-template-rows:auto minmax(0,1fr) auto;align-content:stretch}
+      .popup-body{height:100%;box-sizing:border-box}
       .eet-popup::backdrop{background:rgba(0,0,0,.50)}
       .popup-header,.popup-footer{padding:10px 16px;flex-shrink:0}
       .popup-header{display:flex;align-items:center;gap:8px;border-bottom:1px solid var(--divider-color)}
@@ -594,11 +619,16 @@ class EetplanningCard extends HTMLElement {
       .take-tile:active:not(:disabled){background:color-mix(in srgb,var(--cat) 32%,var(--card-background-color))}
       .take-tile.empty{opacity:.55}
       .take-count{font-size:22px;line-height:1.15;font-variant-numeric:tabular-nums}
-      .manage-tile{height:186px;overflow:hidden}
+      .manage-tile{height:230px;overflow:hidden}
+      .manage-tile > .count{font-size:20px;line-height:24px}
+      .three-controls{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;width:100%;margin-top:0}
+      .three-controls button{min-width:0;width:100%}
+      .three-controls ha-icon{--mdc-icon-size:20px}
       .manage-tile .product-name{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;line-height:1.2;min-height:32px}
       .manage-tile > .small{min-height:32px;max-height:32px;overflow:hidden}
       .tile-actions{display:flex;align-items:center;justify-content:center;gap:4px;margin-top:auto;flex-wrap:wrap}
       .tile-actions button{background:var(--card-background-color);min-width:44px}
+      .tile-actions.three-controls button{min-width:0}
       .tile-links{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:2px;min-height:36px}
       .tile-links button{font-size:12px;min-height:36px}
       .freezer-grid{grid-template-columns:repeat(auto-fill,minmax(min(158px,100%),1fr))}

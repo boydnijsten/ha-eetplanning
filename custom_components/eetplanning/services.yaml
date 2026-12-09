@@ -59,7 +59,7 @@ set_prep_task:
         object:
 set_stock:
   name: Set pantry quantity
-  description: "Payload: name, quantity (integer 0–10000 or null if unknown), optional unit, minimum and category. Absolute counted quantity."
+  description: "Payload: name, quantity (integer 0–10000 or null if unknown), optional unit, minimum, category, step, package_size, package_unit, package_price (EUR or null), comparison_size, comparison_unit, comparison_group. Quantities allow three decimal places. Absolute counted quantity."
   fields:
     payload:
       required: true
@@ -67,7 +67,7 @@ set_stock:
         object:
 adjust_stock:
   name: Adjust pantry quantity
-  description: "Payload: name, delta (signed integer). Requires known stock count. Never goes below zero."
+  description: "Payload: name, delta (signed numeric quantity), or steps (signed integer) or packages (signed integer). Requires known stock count. Never goes below zero."
   fields:
     payload:
       required: true
