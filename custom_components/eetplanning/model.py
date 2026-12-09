@@ -3,6 +3,7 @@ from copy import deepcopy
 from datetime import date, timedelta
 from calendar import monthrange
 from uuid import uuid4
+from urllib.parse import urlsplit
 
 
 def empty():
@@ -19,6 +20,19 @@ def string(value, limit=500):
     if not isinstance(value, str) or not value.strip() or len(value) > limit:
         raise ValueError("Invalid text")
     return value.strip()
+
+
+def recipe_url(value):
+    """Optional web URL, never a script or file URL."""
+    if value is None or value == "":
+        return None
+    value = string(value, 2048)
+    if any(c.isspace() or ord(c) < 32 or ord(c) == 127 for c in value) or "\\" in value:
+        raise ValueError("Invalid recipe URL")
+    parsed = urlsplit(value)
+    if parsed.scheme not in ("https", "http") or not parsed.hostname or parsed.username or parsed.password:
+        raise ValueError("Recipe URL must be an HTTP(S) web address")
+    return value
 
 
 def integer(value, low, high):
@@ -70,6 +84,8 @@ def change(current, operation, p, today):
             r["ingredients"] = [string(i) for i in items]
         if "rating" in p:
             r["rating"] = None if p["rating"] is None else integer(p["rating"], 1, 5)
+        if "recipe_url" in p:
+            r["recipe_url"] = recipe_url(p["recipe_url"])
         r.setdefault("rating", None)
         r.setdefault("ingredients", [])
         r.setdefault("category", "overig")
@@ -103,8 +119,8 @@ def change(current, operation, p, today):
             raise ValueError("Plan changed or no meal planned; refresh")
         portions = integer(p.get("portions", 0), 0, 100)
         rating = p.get("rating")
-        if rid is None and (portions or rating is not None):
-            raise ValueError("External meals cannot have a rating or freezer portions")
+        if rid is None:
+            raise ValueError("Meals without a recipe do not need registration")
         if rid is not None:
             if rid not in data["recipes"]:
                 raise ValueError("Unknown recipe")
@@ -147,6 +163,7 @@ def snapshot(data, today, after_dinner=False):
         r = data["recipes"].get(rid, {})
         return {"date": when, "name": r.get("name") or entry["label"], "recipe_id": rid,
                 "rating": r.get("rating"), "ingredients": r.get("ingredients", []),
+                "recipe_url": r.get("recipe_url"), "requires_registration": rid is not None,
                 "done": when in data["history"]}
 
     freezer = [

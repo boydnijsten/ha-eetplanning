@@ -40,6 +40,24 @@ class ModelTests(unittest.TestCase):
     def test_quality_date_year_boundary(self):
         self.assertEqual(model.quality_date("2026-11-30"),"2027-02-28")
 
+    def test_external_meal_needs_no_registration(self):
+        data = model.change(self.data, "set_plan", {"entries": [{"date": self.today, "label": "Eating elsewhere"}]}, self.today)
+        self.assertFalse(model.snapshot(data, self.today, True)["today"]["requires_registration"])
+        with self.assertRaises(ValueError):
+            model.change(data, "finish_meal", {"date": self.today, "recipe_id": None}, self.today)
+
+    def test_recipe_url_optional_and_safe(self):
+        payload = {"recipe_id": "demo", "recipe_url": "https://example.com/recipe"}
+        data = model.change(self.data, "upsert_recipe", payload, self.today)
+        data = model.change(data, "set_plan", {"entries": [{"date": self.today, "recipe_id": "demo"}]}, self.today)
+        self.assertEqual(model.snapshot(data, self.today)["today"]["recipe_url"], payload["recipe_url"])
+        self.assertTrue(model.snapshot(data, self.today)["today"]["requires_registration"])
+        for url in ("javascript:alert(1)", "file:///etc/passwd", "https://user:pass@example.com", "https://", "https://exa mple.com"):
+            with self.assertRaises(ValueError):
+                model.change(data, "upsert_recipe", {"recipe_id": "demo", "recipe_url": url}, self.today)
+        data = model.change(data, "upsert_recipe", {"recipe_id": "demo", "recipe_url": None}, self.today)
+        self.assertIsNone(model.snapshot(data, self.today)["today"]["recipe_url"])
+
 
 if __name__ == "__main__":
     unittest.main()
