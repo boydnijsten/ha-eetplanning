@@ -406,13 +406,13 @@ class EetplanningCard extends HTMLElement {
       const update=()=>{
         const position=results.scrollTop;
         results.replaceChildren();let found=false;
+        const grid=this.node("div",undefined,"product-grid"+(this.popup==="stock"&&this.popupMode!=="all"?" manage-grid":""));
         for(const [category,items] of groups) {
           if(this.stockCategory!=="Alle"&&this.stockCategory!==category) continue;
           const matches=items.filter(([name])=>name.toLocaleLowerCase("nl").includes(this.stockQuery.toLocaleLowerCase("nl")));
           if(!matches.length) continue;
           found=true;
-          if(this.stockCategory==="Alle") results.append(this.node("div",category,"shopping-group"));
-          const grid=this.node("div",undefined,"product-grid"+(this.popup==="stock"&&this.popupMode!=="all"?" manage-grid":""));
+
           for(const [name,record] of matches) {
             if(this.popup==="stock") grid.append(this.popupStockTile(name,record,category,t,isMeal));
             else {
@@ -425,9 +425,9 @@ class EetplanningCard extends HTMLElement {
               grid.append(b);
             }
           }
-          results.append(grid);
         }
-        if(!found) results.append(this.node("div","Geen producten gevonden","small"));
+        if(found) results.append(grid);
+        else results.append(this.node("div","Geen producten gevonden","small"));
         results.scrollTop=position;
       };
       search.oninput=e=>{this.stockQuery=e.currentTarget.value;const live=e.currentTarget.closest(".popup-body")?.querySelector(".popup-results");if(live)live.scrollTop=0;this.render();};update();
@@ -497,7 +497,7 @@ class EetplanningCard extends HTMLElement {
     }
     // Lock both dimensions in pixels for this opening, independent of content and browser chrome.
     if(!dialog.dataset.lockedHeight) {
-      const height=Math.max(160,Math.min(640,window.innerHeight-24));
+      const height=Math.max(160,Math.min(720,window.innerHeight-24));
       const width=Math.max(160,Math.min(720,window.innerWidth-24));
       for(const [key,value] of [["height",height],["min-height",height],["max-height",height],["width",width],["min-width",width],["max-width",width]]) dialog.style.setProperty(key,value+"px","important");
       dialog.dataset.lockedHeight=String(height);
@@ -593,12 +593,18 @@ class EetplanningCard extends HTMLElement {
       .eet-popup[open]{display:grid;grid-template-rows:auto minmax(0,1fr) auto;align-content:stretch}
       .popup-body{height:100%;box-sizing:border-box}
       .eet-popup::backdrop{background:rgba(0,0,0,.50)}
-      .popup-header,.popup-footer{padding:10px 16px;flex-shrink:0}
+      .popup-header,.popup-footer{padding:6px 12px;flex-shrink:0}
       .popup-header{display:flex;align-items:center;gap:8px;border-bottom:1px solid var(--divider-color)}
-      .popup-body{padding:8px 16px 12px;flex:1 1 0;display:flex;flex-direction:column;overflow:hidden;min-height:0;overscroll-behavior:contain}
+      .popup-body{padding:6px 12px 8px;flex:1 1 0;display:flex;flex-direction:column;gap:4px;overflow:hidden;min-height:0;overscroll-behavior:contain}
+      .popup-body > .nav{margin:0;padding:2px}
+      .popup-body > .nav button{min-height:36px}
+      .popup-body > input.full{margin:0;min-height:36px;height:36px}
+      .popup-body > .row{margin:0}
+      .popup-body > .row input{min-height:36px;height:36px}
       .popup-body > :not(.popup-results){flex-shrink:0}
       .popup-body > .small{min-height:18px;line-height:18px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-      .popup-status{height:18px;line-height:18px;font-size:12px;overflow:auto;white-space:nowrap;scrollbar-width:none}
+      .popup-status{height:0;line-height:16px;font-size:12px;overflow:auto;white-space:nowrap;scrollbar-width:none}
+      .popup-status:not(:empty){height:16px}
       .popup-results{flex:1 1 0;min-height:0;overflow:auto;overflow-anchor:none;overscroll-behavior:contain;scrollbar-gutter:stable;padding:0 2px 6px}
       .popup-results > .shopping-group:first-child{margin-top:4px}
       @media(max-height:440px){.popup-body{overflow:auto;display:block}.popup-results{overflow:visible}.popup-body > .small{white-space:normal}}
@@ -606,38 +612,42 @@ class EetplanningCard extends HTMLElement {
       .popup-footer .full{margin-top:0}
       .undo-footer{display:grid;grid-template-columns:1fr 1fr;gap:8px}
       .undo-footer button{min-width:0;white-space:normal}
-      .category-row{display:flex;gap:8px;min-height:78px;overflow-x:auto;padding:5px 1px 9px;margin:6px 0;scrollbar-width:thin}
+      .category-row{display:flex;gap:6px;height:70px;min-height:70px;box-sizing:border-box;overflow-x:auto;overflow-y:hidden;padding:1px 1px 4px;margin:0;scrollbar-width:thin}
       .category-tile{width:64px;height:64px;flex:0 0 64px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;padding:4px;background:var(--secondary-background-color);background:color-mix(in srgb,var(--cat) 16%,var(--card-background-color));border:2px solid transparent}
       .category-tile.current{border-color:var(--cat);background:color-mix(in srgb,var(--cat) 27%,var(--card-background-color))}
       .category-tile ha-icon{color:var(--cat);--mdc-icon-size:22px}
       .category-tile span{font-size:10px;font-weight:600;line-height:1.15;overflow-wrap:anywhere}
-      .product-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100px,100%),1fr));gap:6px;margin:6px 0}
-      .product-grid.manage-grid{grid-template-columns:repeat(auto-fill,minmax(min(146px,100%),1fr))}
+      .product-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(112px,100%),1fr));gap:6px;margin:4px 0;align-items:start}
+      .product-grid.manage-grid{grid-template-columns:repeat(auto-fill,minmax(min(154px,100%),1fr))}
       .product-tile{box-sizing:border-box;border:1px solid var(--divider-color);border-top:3px solid var(--cat);background:var(--secondary-background-color);background:color-mix(in srgb,var(--cat) 8%,var(--card-background-color));border-radius:12px;padding:10px;display:flex;flex-direction:column;gap:5px;min-width:0}
       .product-name{font-weight:600;font-size:13px;overflow-wrap:anywhere}
-      .take-tile{height:88px;min-height:88px;align-items:center;justify-content:center;text-align:center;padding:6px;gap:2px;touch-action:manipulation}
+      .take-tile{height:94px;min-height:94px;align-items:center;justify-content:center;text-align:center;padding:5px;gap:2px;touch-action:manipulation}
+      .take-tile .product-name{flex:0 0 32px;width:100%;height:32px;line-height:16px}
+      .take-tile .take-count{flex:0 0 25px;line-height:25px}
+      .take-tile .small{line-height:16px}
       .take-tile:active:not(:disabled){background:color-mix(in srgb,var(--cat) 32%,var(--card-background-color))}
       .take-tile.empty{opacity:.55}
       .take-count{font-size:22px;line-height:1.15;font-variant-numeric:tabular-nums}
-      .manage-tile{height:230px;overflow:hidden}
-      .manage-tile > .count{font-size:20px;line-height:24px}
-      .three-controls{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;width:100%;margin-top:0}
-      .three-controls button{min-width:0;width:100%}
+      .manage-tile{height:164px;overflow:hidden;padding:6px;gap:2px}
+      .manage-tile > .count{font-size:20px;line-height:23px;flex-shrink:0}
+      .tile-actions.three-controls{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px;width:100%;margin:0;flex-shrink:0}
+      .tile-actions.three-controls button{min-width:0;width:100%;min-height:36px;height:36px;padding:0}
       .three-controls ha-icon{--mdc-icon-size:20px}
-      .manage-tile .product-name{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;line-height:1.2;min-height:32px}
-      .manage-tile > .small{min-height:32px;max-height:32px;overflow:hidden}
+      .manage-tile .product-name{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;line-height:15px;height:30px;flex:0 0 30px}
+      .manage-tile > .small{height:16px;line-height:16px;flex:0 0 16px;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
       .tile-actions{display:flex;align-items:center;justify-content:center;gap:4px;margin-top:auto;flex-wrap:wrap}
       .tile-actions button{background:var(--card-background-color);min-width:44px}
       .tile-actions.three-controls button{min-width:0}
-      .tile-links{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:2px;min-height:36px}
-      .tile-links button{font-size:12px;min-height:36px}
+      .tile-links{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:2px;min-height:24px;flex:1;align-content:center;overflow:auto}
+      .tile-links button{font-size:11px;min-height:28px;padding:2px 4px}
       .freezer-grid{grid-template-columns:repeat(auto-fill,minmax(min(158px,100%),1fr))}
       .freezer-tile{height:150px;min-height:150px;align-items:center;justify-content:center;text-align:center;padding:6px;gap:3px;touch-action:manipulation}
       .freezer-tile .product-name{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;line-height:1.2}
       .freezer-tile .small{font-size:11px;white-space:nowrap}
       .shopping-tile{height:92px;min-height:92px;align-items:center;justify-content:center;text-align:center;padding:6px;gap:3px;touch-action:manipulation}
       .shopping-tile ha-icon{color:var(--cat);--mdc-icon-size:22px;flex-shrink:0}
-      .take-tile .product-name,.shopping-tile .product-name{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;line-height:1.2}
+      .take-tile .product-name,.shopping-tile .product-name{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;line-height:16px}
+      .shopping-tile .product-name{flex-shrink:0;max-height:32px}
       .take-tile .small,.shopping-status{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;flex-shrink:0}
       input,select{font:inherit;color:var(--primary-text-color);background:var(--secondary-background-color);border:1px solid var(--divider-color);border-radius:8px;padding:8px;min-height:40px;box-sizing:border-box;max-width:100%}
     `;

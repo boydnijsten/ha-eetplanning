@@ -1,6 +1,6 @@
 # Eetplanning for Home Assistant
 
-Early development version 0.1.12. Local recipes, ratings, date-based meal planning and freezer batches with a compact Lovelace card. No cloud API or personal data in this repository.
+Early development version 0.1.13. Local recipes, ratings, date-based meal planning and freezer batches with a compact Lovelace card. No cloud API or personal data in this repository.
 
 ## Installation (development preview)
 
@@ -89,3 +89,7 @@ Stock and freezer dialogs have a fixed Undo button. It reverses the most recent 
 ### Stock units and comparable prices
 
 Stock is tracked in base units, including decimal quantities (up to three decimals). `step` defines one tap; `package_size` defines base units per purchase pack, `package_unit` its label. `package_price` is optional EUR per pack. `comparison_size` is comparable content per base unit and `comparison_unit` its unit (e.g. liter). `comparison_group` groups comparable variants, e.g. Cola. Unit price in the stock sensor is package_price / (package_size * comparison_size). Example: 6 bottles at 1.5 L each and EUR 9 cost EUR 1/L. Alternative sizes can be separate products with the same comparison group, or compared by the assistant against the reference. No automatic offer search implemented. Unknown counts must be entered via the gear button; +/- never opens the editor. Existing counts are not converted automatically when changing units. Dialog dimensions are locked in pixels per opening. The URL remains unchanged.
+
+### Compact grid layout
+
+All categories share a single continuous product grid; colors identify categories without separate rows. The three management controls use an explicitly scoped three-column grid, with fixed name and count areas. Popup chrome is compact and the fixed height is up to 720 px, allowing more room for products. Verify on the installed browser and wall display.
