@@ -1,6 +1,6 @@
 # Eetplanning for Home Assistant
 
-Early development version 0.1.14. Local recipes, ratings, date-based meal planning and freezer batches with a compact Lovelace card. No cloud API or personal data in this repository.
+Early development version 0.1.15. Local recipes, ratings, date-based meal planning and freezer batches with a compact Lovelace card. No cloud API or personal data in this repository.
 
 ## Installation (development preview)
 
@@ -97,3 +97,7 @@ All categories share a single continuous product grid; colors identify categorie
 ### Stock management list
 
 Beheren uses compact fixed-height rows with a category accent, product and unit details, current quantity, minus/plus/settings controls, and optional pack and shopping actions. Pakken, Dit gerecht and shopping shortcuts retain their tile grids. Category filters, search and undo remain available.
+
+### Compact stock toolbar
+
+The full-width stock mode selector is replaced by a fixed gear/basket toggle alongside the horizontally scrollable categories. The selected category and search are retained when switching modes. Meal-specific registration remains available through the Today shortcut, not the general stock toolbar. The popup header shows the loaded frontend version to help identify stale browser caches. Update by downloading the integration and restarting Home Assistant, then reload the browser; the resource URL remains unchanged.

@@ -1,3 +1,4 @@
+const EETPLANNING_CARD_VERSION = "0.1.15";
 const EETPLANNING_RATING_LABELS = [
   "", "Niet meer maken", "Viel tegen", "Prima voor de afwisseling",
   "Zeker vaker eten", "Absolute favoriet"
@@ -254,7 +255,21 @@ class EetplanningCard extends HTMLElement {
       b.style.setProperty("--cat",color);b.setAttribute("aria-pressed",String(name===this.stockCategory));
       b.append(this.icon(icon),this.node("span",name));row.append(b);
     }
-    body.append(row);
+    const toolbar=this.node("div",undefined,"category-toolbar");
+    toolbar.append(row);
+    if(this.popup==="stock"){
+      const managing=this.popupMode==="manage";
+      const toggle=this.button("",()=>{
+        this.popupMode=managing?"all":"manage";
+        this.stockEditor=null;this.error="";this.render();
+      },false,"category-tile mode-toggle"+(managing?" current":""));
+      const label=managing?"Pakken":"Beheren";
+      toggle.style.setProperty("--cat","var(--primary-color,#5596c6)");
+      toggle.setAttribute("aria-label",label);toggle.title=label;
+      toggle.append(this.icon(managing?"basket-outline":"cog-outline"),this.node("span",label));
+      toolbar.append(toggle);
+    }
+    body.append(toolbar);
   }
   popupManageRow(name,record,category) {
     const q=record.quantity,step=record.step??1,pack=record.package_size??1;
@@ -402,10 +417,10 @@ class EetplanningCard extends HTMLElement {
     const focused=active&&dialog.contains(active)?active.getAttribute("aria-label"):null;
     const selection=focused&&active.tagName==="INPUT"&&active.type!=="number"?[active.selectionStart,active.selectionEnd]:null;
     const header=this.node("div",undefined,"popup-header");
-    const title=this.popup==="shopping"?"Boodschappen toevoegen":this.popup==="freezer"?"Vriezer":"Voorraad";
+    const title=this.popup==="shopping"?"Boodschappen toevoegen":this.popup==="freezer"?"Vriezer":this.popupMode==="manage"?"Voorraad beheren":"Voorraad";
     const close=this.button("×",()=>this.closePopup(),false,"step");
     close.setAttribute("aria-label","Popup sluiten");
-    header.append(this.node("div",title,"title spacer"),close);
+    header.append(this.node("div",title,"title spacer"),this.node("span","v"+EETPLANNING_CARD_VERSION,"card-version"),close);
     const body=this.node("div",undefined,"popup-body");
     const status=this.node("div",this.error||(this.popup!=="freezer"&&this.shoppingError?"Boodschappen: "+this.shoppingError:""),"popup-status warn");
     status.setAttribute("role","status");
@@ -423,12 +438,7 @@ class EetplanningCard extends HTMLElement {
       if(this.popup==="stock") {
         if(this.popupMode==="meal"&&!mealItems.length) this.popupMode="all";
         isMeal=this.popupMode==="meal";
-        const nav=this.node("div",undefined,"nav");
-        for(const [mode,label] of [["all","Pakken"],["manage","Beheren"],["meal","Dit gerecht"]]) {
-          const b=this.button(label,()=>{this.popupMode=mode;this.stockQuery="";this.stockCategory="Alle";this.render();},mode==="meal"&&!mealItems.length,this.popupMode===mode?"active":"");
-          b.setAttribute("aria-pressed",String(this.popupMode===mode));nav.append(b);
-        }
-        body.append(nav,this.node("div",isMeal?(t.name||"Vandaag")+" · één keer afboeken of op melden":this.popupMode==="manage"?"Tellen, aanvullen en corrigeren.":"Tik op een product om er één af te boeken.","small"));
+        if(isMeal) body.append(this.node("div",(t.name||"Vandaag")+" · één keer afboeken of op melden","small"));
         groups=this.stockGroups(isMeal?Object.fromEntries(mealItems.map(x=>[x.name,x])):a.stock);
       } else {
         const favorites=new Set(a.shopping_favorites||[]);
@@ -652,6 +662,10 @@ class EetplanningCard extends HTMLElement {
       .popup-footer .full{margin-top:0}
       .undo-footer{display:grid;grid-template-columns:1fr 1fr;gap:8px}
       .undo-footer button{min-width:0;white-space:normal}
+      .card-version{font-size:10px;color:var(--secondary-text-color);white-space:nowrap;opacity:.8}
+      .category-toolbar{display:flex;align-items:flex-start;gap:6px;min-width:0;height:70px}
+      .category-toolbar .category-row{flex:1;min-width:0}
+      .category-toolbar .mode-toggle{margin-inline-start:auto;flex-shrink:0;border-color:var(--divider-color)}
       .category-row{display:flex;gap:6px;height:70px;min-height:70px;box-sizing:border-box;overflow-x:auto;overflow-y:hidden;padding:1px 1px 4px;margin:0;scrollbar-width:thin}
       .category-tile{width:64px;height:64px;flex:0 0 64px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;padding:4px;background:var(--secondary-background-color);background:color-mix(in srgb,var(--cat) 16%,var(--card-background-color));border:2px solid transparent}
       .category-tile.current{border-color:var(--cat);background:color-mix(in srgb,var(--cat) 27%,var(--card-background-color))}
