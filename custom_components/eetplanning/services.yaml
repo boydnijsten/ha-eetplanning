@@ -1,6 +1,6 @@
 get_data:
   name: Read meal database
-  description: Return all recipes, planned dates, freezer batches, history and preferences.
+  description: Return the stored database including recipes, plans, freezer batches, history, preferences and stock.
 upsert_recipe:
   name: Save recipe
   description: "Payload: recipe_id, name, category, ingredients (list of strings), rating (1–5 or null), recipe_url (optional HTTP(S) link or null), stock_items (list of exact stock product names), notes. Existing unspecified fields are retained."
@@ -35,7 +35,7 @@ add_freezer:
         object:
 consume_freezer:
   name: Consume freezer portions
-  description: "Payload: batch_id, portions (default 1)."
+  description: "Payload: batch_id, portions (default 1), optional undo_id."
   fields:
     payload:
       required: true
@@ -59,7 +59,7 @@ set_prep_task:
         object:
 set_stock:
   name: Set pantry quantity
-  description: "Payload: name, quantity (integer 0–10000 or null if unknown), optional unit, minimum, category, step, package_size, package_unit, package_price (EUR or null), comparison_size, comparison_unit, comparison_group. Quantities allow three decimal places. Absolute counted quantity."
+  description: "Payload: name, quantity (number 0–1000000 or null if unknown; up to three decimal places, optional for metadata-only changes), optional unit, minimum, category, step, package_size, package_unit, package_price (EUR or null), comparison_size, comparison_unit, comparison_group. Quantities allow three decimal places. Absolute counted quantity."
   fields:
     payload:
       required: true
@@ -67,7 +67,7 @@ set_stock:
         object:
 adjust_stock:
   name: Adjust pantry quantity
-  description: "Payload: name, delta (signed numeric quantity), or steps (signed integer) or packages (signed integer). Requires known stock count. Never goes below zero."
+  description: "Payload: name, delta (signed numeric quantity), or steps (signed integer) or packages (signed integer), optional undo_id. Requires known stock count. Never goes below zero."
   fields:
     payload:
       required: true
@@ -75,7 +75,7 @@ adjust_stock:
         object:
 record_stock_use:
   name: Record meal stock usage
-  description: "Payload: date, recipe_id, name, mode (use or empty), optional amount (default 1). Once per product per meal. Does not automatically modify shopping list."
+  description: "Payload: date, recipe_id, name, mode (use or empty), optional amount (defaults to product step), optional undo_id. Once per product per meal. Does not automatically modify shopping list."
   fields:
     payload:
       required: true

@@ -1,13 +1,33 @@
 # Eetplanning for Home Assistant
 
-Early development version 0.1.16. Local recipes, ratings, date-based meal planning and freezer batches with a compact Lovelace card. No cloud API or personal data in this repository.
+Eetplanning is a local Home Assistant custom integration for meal planning, recipes, household inventory, shopping lists and freezer inventory. It includes a Lovelace card and Home Assistant actions for managing data from dashboards, automations and external clients such as ChatGPT through the Home Assistant MCP integration.
 
-## Installation (development preview)
+**Status:** development preview. Back up your Home Assistant installation before installing or updating.
 
-1. Back up Home Assistant. In HACS add this repository as a custom repository, category **Integration**; download the default branch. Alternatively copy the `custom_components/eetplanning` folder into your HA configuration.
-2. Restart HA at a convenient time. Settings > Devices & services > Add integration > Eetplanning.
-3. In Settings > Dashboards > Resources (advanced mode), add `/eetplanning/eetplanning-card.js` as JavaScript module.
-4. Add a manual card to an existing dashboard:
+## Features
+
+- Recipe database with ingredients, categories, notes, optional recipe links and ratings.
+- Date-based meal planning, including meals without a recipe, such as eating elsewhere.
+- Meal registration, preparation tasks, and recording portions frozen after cooking.
+- Household stock management with categories, search, decimal quantities, configurable withdrawal steps, purchase pack sizes and minimum stock levels.
+- Optional reference prices and comparable prices per kilogram, liter or item.
+- Meal-specific inventory usage, including marking products as empty.
+- Freezer inventory with portions, original freezing dates and quality-date reminders.
+- Undo for inventory adjustments, meal-specific stock usage and freezer withdrawals.
+- Shopping list management through a configurable Home Assistant to-do entity, including favorite products and replenishment suggestions.
+- Local storage and shared data across Home Assistant clients.
+
+## Installation
+
+1. In HACS, add this repository as a custom repository with category **Integration** and download it. Alternatively, copy `custom_components/eetplanning` to your Home Assistant configuration directory.
+2. Restart Home Assistant.
+3. Go to **Settings → Devices & services → Add integration** and select **Eetplanning**.
+4. Create or select a Home Assistant to-do list for shopping.
+5. Under **Settings → Dashboards → Resources** (advanced mode), add the following resource as a JavaScript module:
+
+   `/eetplanning/eetplanning-card.js`
+
+6. Add the custom card to a dashboard:
 
 ```yaml
 type: custom:eetplanning-card
@@ -15,93 +35,173 @@ entity: sensor.eetplanning_vandaag
 shopping_entity: todo.eetplanning_boodschappen
 ```
 
-If HA assigns a different entity ID, use the actual ID. The card highlights the registration button from 18:30 HA local time, but the form opens only on request and can always be cancelled. Meals without a linked recipe (eating elsewhere or provisional labels) have no registration button. Optional recipe links open in a new browser context. Existing ratings are not requested again. Registering a meal twice is rejected. The small freezer link under Today opens the freezer view. The Shopping tab uses a configured HA to-do list; create it first if needed. Item descriptions group the list by day and recipe. Favorites are the standard_pantry and optional shopping_favorites preferences. Stock is counted in whole units (e.g. packs, jars, pieces). Unknown quantities remain unknown. Set a unit and a minimum per product; stock at or below minimum can be added to the shopping list. The Today view shows explicitly linked recipe stock_items and matching pantry preparation items, with one-tap use of one unit or marking the product empty. A product can only be recorded once per meal; additional corrections use the stock manager. Checking off a purchased item does not automatically change stock. No automatic meal-plan shopping synchronization yet.
+Replace the example entity IDs with those in your installation. No additional frontend integration is required.
 
-## Actions
+### Updating
 
-Call `eetplanning.get_data` with response enabled to read the full database. Other actions accept a `payload` object; examples use fictitious data.
+Download the updated integration through HACS, restart Home Assistant and reload the dashboard. The resource URL stays the same. If a browser or embedded display retains old code, reload without cache. The frontend version is displayed in the card's dialogs.
+
+## Using Eetplanning
+
+### Recipes and meal planning
+
+Recipes are identified by a unique recipe ID and can be assigned to dates. Alternatively, a date can have a plain text label instead of a recipe. Preparation tasks can specify items to thaw or collect from stock.
+
+Meal registration optionally records a rating and the number of portions frozen. A meal can only be registered once. Meals without a linked recipe do not require registration.
+
+Ratings use a scale from 1 to 5: **Niet meer maken**, **Viel tegen**, **Prima voor de afwisseling**, **Zeker vaker eten**, **Absolute favoriet**.
+
+### Household inventory
+
+Stock is tracked in a configurable base unit, such as pieces, bottles, bags, kilograms or liters. Quantities can have up to three decimal places. Unknown quantities are represented by `null`, not zero.
+
+Each product can define a withdrawal step, purchase pack, minimum stock and optional reference price. Products can be withdrawn independently of a meal or linked to today's recipe. Meal-specific usage can be recorded once per product per meal, either as a deduction or as empty stock.
+
+At or below the minimum stock level, products can be added to the shopping list. Purchasing a product or checking it off the shopping list does not automatically replenish inventory.
+
+Supported inventory adjustments and freezer withdrawals can be undone. Undo restores the previous record only if its current state still matches the recorded result. Manual absolute count edits and shopping actions are not included in the undo mechanism. The dashboard's undo history is retained until the card is reloaded; the backend maintains a bounded journal.
+
+### Purchase packs and price comparison
+
+Stock quantity, purchase pack size and comparable content are independent:
+
+| Field | Description | Example |
+| --- | --- | --- |
+| `quantity` | Quantity in stock units, or null | 8 |
+| `unit` | Stock unit | fles |
+| `step` | Quantity used per withdrawal | 1 |
+| `minimum` | Replenishment threshold in stock units | 2 |
+| `category` | Product category | Dranken |
+| `package_size` | Stock units in one purchase pack | 6 |
+| `package_unit` | Purchase pack label | sixpack |
+| `package_price` | Optional normal price per purchase pack, EUR | 9.00 |
+| `comparison_size` | Comparable content per stock unit | 1.5 |
+| `comparison_unit` | Unit used for price comparison | liter |
+| `comparison_group` | Identifier for comparable product variants | Cola |
+
+The stock sensor exposes `unit_price` calculated as:
+
+`package_price / (package_size × comparison_size)`
+
+For the example above, a sixpack contains 9 liters, so its reference price is €1 per liter. A withdrawal reduces the stock by one bottle; adding one purchase pack increases it by six bottles.
+
+For potatoes measured in kilograms, a step of 0.5 and a package size of 1 allow half-kilogram withdrawals from one-kilogram purchase packs. Set the comparison unit to kg and comparison size to 1.
+
+When changing a product's stock unit, existing quantities are not automatically converted. Check the quantity, minimum, step and package size.
+
+The frontend provides standard unit choices. API clients should supply consistent units and conversion factors explicitly. Comparable products can share a comparison group; external clients can use reference prices to evaluate different package sizes. Automated offer discovery is not part of this integration.
+
+### Freezer inventory
+
+Frozen meals are tracked by batch, recipe, portion count and original freezing date. A quality date is calculated three calendar months after freezing. The warning sensor counts portions whose quality date is within 14 days or has passed. These dates are quality guidance, not a determination that food is unsafe.
+
+Portions can be withdrawn individually. Undo can restore the original batch and dates, including when its last portion was withdrawn.
+
+### Shopping
+
+The card reads and modifies the configured Home Assistant to-do list. Favorites are derived from stock products and the `shopping_favorites` preference. The `standard_pantry` preference also defines stock products whose quantities have not yet been counted.
+
+Shopping items can be grouped using their to-do descriptions. The integration does not automatically generate shopping lists from meal plans or synchronize purchased items to stock.
+
+## Entities
+
+Default entity IDs may differ depending on your installation.
+
+| Entity | Purpose |
+| --- | --- |
+| `sensor.eetplanning_vandaag` | Today's meal; attributes include today's and tomorrow's plans, the current week, preparation tasks, stock, reference unit prices, shopping favorites, freezer batches and warnings |
+| `sensor.eetplanning_vriezer_waarschuwing` | Number of freezer portions within or past the quality-date warning window; attributes include affected batches |
+
+## Home Assistant actions
+
+All actions are in the `eetplanning` domain. Except for `get_data`, actions accept a `payload` object.
+
+| Action | Payload and behavior |
+| --- | --- |
+| `get_data` | No payload. Returns the stored database as an action response. |
+| `upsert_recipe` | `recipe_id`, `name` for new recipes; optional `category`, `ingredients` (list of strings), `rating` (1–5 or null), `recipe_url` (HTTP(S) or null), `stock_items` (exact product names), `notes`. Unspecified existing fields are retained. |
+| `set_plan` | `entries`: up to 31 objects with `date` (YYYY-MM-DD) and `recipe_id` or `label`. Recipe entries may include `thaw_items` and `pantry_items`. Only supplied dates are updated; completed dates cannot be changed. |
+| `finish_meal` | `date` (defaults to today), `recipe_id`, optional `rating`, `portions` (0–100, default 0). Requires a matching meal. |
+| `set_prep_task` | `date`, `recipe_id`, `kind` (thaw_items or pantry_items), `item`, `done` (boolean). Today's unfinished meal only. |
+| `set_stock` | `name` and stock fields from the table above. Omitted fields retain their existing values. |
+| `adjust_stock` | `name`, and one of `delta` (signed stock quantity), `steps` (signed integer) or `packages` (signed integer). Requires known stock and cannot result in negative quantities. Optional `undo_id`. |
+| `record_stock_use` | `date`, `recipe_id`, `name`, `mode` (use or empty), optional `amount` (defaults to product step), optional `undo_id`. Today's unfinished meal only; repeated use of the same product is rejected. |
+| `add_freezer` | `recipe_id`, `portions` (1–100), optional `frozen_on` and `batch_id`. |
+| `consume_freezer` | `batch_id`, optional `portions` (default 1), optional `undo_id`. |
+| `undo_inventory` | `undo_id` from a successful adjust_stock, record_stock_use or consume_freezer action. An action can only be undone once. |
+| `set_preferences` | `preferences`: object merged at the top level. |
+
+Stock quantities, minimums and conversion factors support up to three decimal places, with a maximum of 1,000,000 stock units. Steps and pack/content factors must be positive. Reference prices support two decimal places. Set a unique undo ID when an API client needs to reverse an action.
+
+### Examples
+
+Add a recipe:
 
 ```yaml
 action: eetplanning.upsert_recipe
 data:
   payload:
-    recipe_id: demo
-    name: Example recipe
-    category: other
+    recipe_id: example_pasta
+    name: Example pasta
+    category: pasta
     ingredients:
-      - 200 g rice
+      - 200 g pasta
+    stock_items:
+      - Pasta
     rating: 4
-    recipe_url: https://example.com/recipe
 ```
 
-`set_plan`: payload.entries is a list of date (YYYY-MM-DD) and recipe_id, or date and label for a meal elsewhere. Optional thaw_items and pantry_items are lists of preparation tasks on recipe days. Only specified dates are updated. Tasks appear on Today and are shared between devices; they can be checked or unchecked. No automatic stock deduction or mobile notification. Completed dates cannot be changed.
+Define a stock product (illustrative values):
 
-`finish_meal`: payload.date, recipe_id (required; meals without a linked recipe are not registered), optional rating, portions (default zero). Requires a matching plan entry.
-`add_freezer`: payload.recipe_id, portions, optional frozen_on, batch_id.
-`consume_freezer`: payload.batch_id, portions (default one).
-`set_preferences`: payload.preferences, a mapping merged at top level.
+```yaml
+action: eetplanning.set_stock
+data:
+  payload:
+    name: Cola 1.5 L
+    category: Dranken
+    quantity: 8
+    unit: fles
+    step: 1
+    minimum: 2
+    package_unit: sixpack
+    package_size: 6
+    package_price: 9.00
+    comparison_group: Cola
+    comparison_unit: liter
+    comparison_size: 1.5
+```
 
-`set_prep_task`: payload.date, recipe_id, kind (thaw_items or pantry_items), item, done (boolean).
-`set_stock`: payload.name, quantity (whole number or null), optional unit and minimum.
-`adjust_stock`: payload.name, delta (signed whole number).
-`record_stock_use`: payload.date, recipe_id, name, mode (use or empty), optional amount (default 1). Idempotence is enforced by rejecting repeated meal/product recordings. Recipe upserts accept stock_items (exact product names). Legacy status values migrate to unknown except out (zero).
+Add two purchase packs:
 
-Quality dates are three calendar months after freezing, not automatic safety expiry dates. The warning sensor counts portions with quality dates within 14 days or already passed. The database is stored locally in HA storage. Back it up with HA; do not commit it to GitHub. Restrict access to trusted HA users and MCP clients.
+```yaml
+action: eetplanning.adjust_stock
+data:
+  payload:
+    name: Cola 1.5 L
+    packages: 2
+```
 
-## Status
+Read the stored data in an automation or script:
 
-This is a development preview, not a validated stable release. Shopping list synchronization, push notifications, post-save correction flows and additional end-to-end tests remain to be implemented.
+```yaml
+action: eetplanning.get_data
+response_variable: meal_data
+```
 
-Run the standalone model tests with `python -m unittest discover -s tests`. Live HA and Wall Display testing is required.
+The raw database response contains stored records; normalized stock records and calculated unit prices are available in the meal sensor attributes.
 
-### Quick stock access
+## Storage and external access
 
-Today includes a direct link to take items from stock independently of a meal. Products are grouped by editable category and searchable. Use the separate meal-specific action if taking stock for today's linked recipe to avoid double recording. Stock categories are suggested for known product types and otherwise default to Overig. The same groups are used in stock management and shopping favorites. The set_stock action also accepts a category string.
+Data is stored locally using Home Assistant's storage mechanism. Include it in Home Assistant backups. The integration does not require a cloud API and does not send household data to GitHub.
 
-### Rating scale
+External clients can use the Home Assistant actions to manage recipes, plans, inventory and preferences. For ChatGPT access, configure the Home Assistant MCP integration and grant the appropriate read and write permissions. External access and shopping-list actions remain subject to the permissions of the connected client. Only connect trusted clients.
 
-The card labels all five rating choices and displays the saved label in Today and Week: 1 Niet meer maken; 2 Viel tegen; 3 Prima voor de afwisseling; 4 Zeker vaker eten; 5 Absolute favoriet. Selecting the chosen option again clears the optional rating before saving. Existing numeric ratings need no migration.
+## Development
 
-### Popup layout
+Run the standalone model tests:
 
-The Today stock shortcut and the Shopping stock manager open the same native modal. It supports all stock or today's linked products, with counts, adjustments, corrections and replenishment shortcuts. Adding shopping items opens a separate modal with the same category and product grid layout. Square category buttons are horizontally scrollable, with icons, text and category accent colors; product tiles reuse their category color. No Browser Mod dependency. Popup layout must be verified on Wall Display XL.
+```sh
+python -m unittest discover -s tests
+```
 
-### Stock popup modes
-
-Pakken is the compact default: tap a product tile to subtract one unit, with zero and unknown counts disabled. Beheren shows plus/minus, direct count correction, product creation and shopping shortcuts. Dit gerecht keeps the meal-specific once-per-product registration and the explicit empty action. All modes use the same local inventory. The Shopping stock manager opens directly in Beheren. Category buttons are 64 px square and compact grids use a 100 px minimum tile width.
-
-### Fixed popup dimensions
-
-Inventory and shopping popups use a fixed height of up to 640 px, constrained to the available viewport with 12 px margins. The header, category controls, search and footer remain stationary while the product area scrolls. Scroll position is retained when quantities or list states update and reset when switching category or mode. Compact product tiles have fixed heights so changes in quantity or shopping status do not shift their neighbors. Very short viewports use a scrollable body to keep all controls accessible.
-
-### Stable dashboard resource URL
-
-From v0.1.9 onward, use `/eetplanning/eetplanning-card.js` without a version suffix. The integration serves only the public card JavaScript with `Cache-Control: no-store, max-age=0` and loads the installed file at HA startup. Existing versioned URLs still work, but remove their suffix once to use the permanent URL. After future HACS downloads, restart HA and reload the dashboard. Already-open pages still run their existing module until reloaded; if a WebView or proxy retains an older copy, clear its frontend cache once. No household data is served by this public asset endpoint.
-
-### Stable popup rendering and freezer
-
-Dialogs are explicitly fixed and centered in the viewport. Existing popup controls are updated in place on data changes, scroll positions are retained, and stock management tiles have fixed heights. The freezer shortcut and expiry warning open a freezer modal; tap a batch to take one portion. Empty batches remain in their original slot until closing the modal to avoid accidental taps on shifted items. Verify behavior on the target display.
-
-### Undo inventory actions
-
-Stock and freezer dialogs have a fixed Undo button. It reverses the most recent successfully recorded tap (including meal-specific stock use and empty marking), and repeated undo goes backwards through the current card's action stack. The original freezer batch and dates are restored even after its last portion was removed. Undo records are stored server-side with a bounded journal; the card's local undo stack lasts until the dashboard is reloaded. If another action changed the affected record, undo is rejected rather than overwriting that change. Manual absolute count edits and shopping actions are not part of this undo stack.
-
-### Stock units and comparable prices
-
-Stock is tracked in base units, including decimal quantities (up to three decimals). `step` defines one tap; `package_size` defines base units per purchase pack, `package_unit` its label. `package_price` is optional EUR per pack. `comparison_size` is comparable content per base unit and `comparison_unit` its unit (e.g. liter). `comparison_group` groups comparable variants, e.g. Cola. Unit price in the stock sensor is package_price / (package_size * comparison_size). Example: 6 bottles at 1.5 L each and EUR 9 cost EUR 1/L. Alternative sizes can be separate products with the same comparison group, or compared by the assistant against the reference. No automatic offer search implemented. Unknown counts must be entered via the gear button; +/- never opens the editor. Existing counts are not converted automatically when changing units. Dialog dimensions are locked in pixels per opening. The URL remains unchanged.
-
-### Compact grid layout
-
-All categories share a single continuous product grid; colors identify categories without separate rows. The three management controls use an explicitly scoped three-column grid, with fixed name and count areas. Popup chrome is compact and the fixed height is up to 720 px, allowing more room for products. Verify on the installed browser and wall display.
-
-### Stock management list
-
-Beheren uses compact fixed-height rows with a category accent, product and unit details, current quantity, minus/plus/settings controls, and optional pack and shopping actions. Pakken, Dit gerecht and shopping shortcuts retain their tile grids. Category filters, search and undo remain available.
-
-### Compact stock toolbar
-
-The full-width stock mode selector is replaced by a fixed gear/basket toggle alongside the horizontally scrollable categories. The selected category and search are retained when switching modes. Meal-specific registration remains available through the Today shortcut, not the general stock toolbar. The popup header shows the loaded frontend version to help identify stale browser caches. Update by downloading the integration and restarting Home Assistant, then reload the browser; the resource URL remains unchanged.
-
-### Product editor
-
-The editor separates stock, purchasing and price comparison. Stock and package units are selected from standard choices; older custom units remain selectable. Choosing a new stock unit resets comparison defaults (kg, g, liter and ml map to kg/liter with the corresponding factor); existing quantities are never converted automatically. Counted items may be compared by piece, kg or liter. A live price preview and fixed Save/Cancel footer make setup easier. The stored service schema is unchanged; existing data is preserved.
+This is a development preview. End-to-end testing in Home Assistant and on target displays is still required. Automated offer discovery, meal-plan shopping synchronization and push notifications are not implemented.
