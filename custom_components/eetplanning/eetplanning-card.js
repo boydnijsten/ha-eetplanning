@@ -26,6 +26,7 @@ class EetplanningCard extends HTMLElement {
     this.popupMode="all";
     this.popupName="";
     this.freezerSession=new Map();
+    this.undoStacks={stock:[],freezer:[]};
     this.newItem="";
     this.stockQuery="";
     this.stockCategory="Alle";
@@ -100,13 +101,28 @@ class EetplanningCard extends HTMLElement {
   }
   async call(service,payload) {
     if(this.busy) return;
+    const kind=this.popup;
+    const track=Boolean(this.undoStacks[kind])&&["adjust_stock","record_stock_use","consume_freezer"].includes(service);
+    const token=track?Array.from(crypto.getRandomValues(new Uint8Array(16)),x=>x.toString(16).padStart(2,"0")).join(""):null;
+    const label=payload.name||this.freezerSession.get(payload.batch_id)?.name||"Voorraad";
     this.busy=true; this.error=""; this.render();
     try {
-      await this._hass.callService("eetplanning",service,{payload});
+      await this._hass.callService("eetplanning",service,{payload:track?{...payload,undo_id:token}:payload});
+      if(track) {
+        this.undoStacks[kind].push({token,label});
+        if(this.undoStacks[kind].length>50) this.undoStacks[kind].shift();
+      }
       if(service==="finish_meal") this.resetForm();
       return true;
     } catch(e) { this.error=e.message||String(e); return false; }
     finally { this.busy=false; this.render(); }
+  }
+  async undoLast() {
+    const stack=this.undoStacks[this.popup];
+    const action=stack?.[stack.length-1];
+    if(!action||this.busy)return;
+    const ok=await this.call("undo_inventory",{undo_id:action.token});
+    if(ok){stack.pop();this.render();}
   }
   openTab(tab) {
     this.tab=tab; this.popup=null; this.stockEditor=null; this.error=""; this.render();
@@ -420,7 +436,15 @@ class EetplanningCard extends HTMLElement {
       }
     }
     const footer=this.node("div",undefined,"popup-footer");
-    footer.append(this.button("Gereed",()=>this.closePopup(),false,"primary full"));
+    const stack=this.undoStacks[this.popup];
+    if(stack) {
+      const row=this.node("div",undefined,"undo-footer");
+      const action=stack[stack.length-1];
+      const undo=this.button("↶ Ongedaan maken",()=>this.undoLast(),!action);
+      undo.setAttribute("aria-label",action?"Ongedaan maken: "+action.label:"Geen voorraadactie om ongedaan te maken");
+      row.append(undo,this.button("Gereed",()=>this.closePopup(),false,"primary"));
+      footer.append(row);
+    } else footer.append(this.button("Gereed",()=>this.closePopup(),false,"primary full"));
     const nextNodes=[header,body,footer];
     if(sameView&&dialog.children.length===3) {
       const previous=[...dialog.children];
@@ -555,6 +579,8 @@ class EetplanningCard extends HTMLElement {
       @media(max-height:440px){.popup-body{overflow:auto;display:block}.popup-results{overflow:visible}.popup-body > .small{white-space:normal}}
       .popup-footer{border-top:1px solid var(--divider-color)}
       .popup-footer .full{margin-top:0}
+      .undo-footer{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+      .undo-footer button{min-width:0;white-space:normal}
       .category-row{display:flex;gap:8px;min-height:78px;overflow-x:auto;padding:5px 1px 9px;margin:6px 0;scrollbar-width:thin}
       .category-tile{width:64px;height:64px;flex:0 0 64px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;padding:4px;background:var(--secondary-background-color);background:color-mix(in srgb,var(--cat) 16%,var(--card-background-color));border:2px solid transparent}
       .category-tile.current{border-color:var(--cat);background:color-mix(in srgb,var(--cat) 27%,var(--card-background-color))}

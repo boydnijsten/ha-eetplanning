@@ -81,3 +81,11 @@ record_stock_use:
       required: true
       selector:
         object:
+undo_inventory:
+  name: Undo inventory action
+  description: "Payload: undo_id from a successful adjust_stock, record_stock_use or consume_freezer action. Restores the prior state only when the affected inventory has not changed. Cannot be undone twice."
+  fields:
+    payload:
+      required: true
+      selector:
+        object:

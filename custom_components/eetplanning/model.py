@@ -102,7 +102,38 @@ def recipe_stock(data, entry):
 def change(current, operation, p, today):
     """Validate and apply to a copy. Invalid calls leave the original intact."""
     data = deepcopy(current)
-    if operation == "upsert_recipe":
+    undo_id = p.get("undo_id") if operation in ("adjust_stock", "record_stock_use", "consume_freezer") else None
+    if undo_id is not None:
+        undo_id = string(undo_id, 64)
+        if undo_id in data.get("undo_log", {}):
+            raise ValueError("This action was already recorded")
+    if operation == "undo_inventory":
+        token = string(p["undo_id"], 64)
+        log = data.get("undo_log", {})
+        action = log.get(token)
+        if not action or action.get("undone"):
+            raise ValueError("This action cannot be undone again")
+        if action["type"] == "freezer":
+            key = action["key"]
+            if data["freezer"].get(key) != action["after"]:
+                raise ValueError("Freezer stock changed; undo the later action first")
+            data["freezer"][key] = deepcopy(action["before"])
+        else:
+            name = action["key"]
+            if stock_record(data, name) != action["after"]:
+                raise ValueError("Stock changed; undo the later action first")
+            if action["type"] == "meal":
+                d = action["date"]
+                entry = data["plan"].get(d)
+                if d != today or d in data["history"] or not entry or entry["recipe_id"] != action["recipe_id"]:
+                    raise ValueError("Meal changed or was completed; correct via stock management")
+                used = entry.get("stock_used", {})
+                if used.get(name) != action["meal_after"]:
+                    raise ValueError("Meal registration changed")
+                del used[name]
+            data.setdefault("stock", {})[name] = deepcopy(action["before"])
+        action["undone"] = True
+    elif operation == "upsert_recipe":
         key = string(p["recipe_id"], 64)
         old = data["recipes"].get(key, {})
         r = {**old}
@@ -272,6 +303,21 @@ def change(current, operation, p, today):
         data["preferences"].update(deepcopy(p["preferences"]))
     else:
         raise ValueError("Unknown operation")
+    if undo_id is not None:
+        if operation == "consume_freezer":
+            key = p["batch_id"]
+            record = {"type": "freezer", "key": key,
+                      "before": deepcopy(current["freezer"][key]), "after": deepcopy(data["freezer"].get(key))}
+        else:
+            name = string(p["name"], 100)
+            record = {"type": "meal" if operation == "record_stock_use" else "stock", "key": name,
+                      "before": stock_record(current, name), "after": stock_record(data, name)}
+            if operation == "record_stock_use":
+                record.update(date=d, recipe_id=entry["recipe_id"], meal_after=deepcopy(entry["stock_used"][name]))
+        log = data.setdefault("undo_log", {})
+        log[undo_id] = record
+        while len(log) > 200:
+            del log[next(iter(log))]
     return data
 
 

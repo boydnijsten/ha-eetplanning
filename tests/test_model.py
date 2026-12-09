@@ -106,6 +106,35 @@ class ModelTests(unittest.TestCase):
         data = model.change(data, "set_stock", {"name": "Pasta", "quantity": 1}, self.today)
         self.assertEqual(model.snapshot(data, self.today)["stock"]["Pasta"]["category"], "Droge voorraad")
 
+    def test_undo_freezer_last_portion(self):
+        data = model.change(self.data, "add_freezer", {"recipe_id": "demo", "portions": 1, "batch_id": "b"}, self.today)
+        original = data["freezer"]["b"].copy()
+        data = model.change(data, "consume_freezer", {"batch_id": "b", "undo_id": "a"}, self.today)
+        self.assertNotIn("b", data["freezer"])
+        data = model.change(data, "undo_inventory", {"undo_id": "a"}, self.today)
+        self.assertEqual(data["freezer"]["b"], original)
+        with self.assertRaises(ValueError):
+            model.change(data, "undo_inventory", {"undo_id": "a"}, self.today)
+
+    def test_undo_stock_conflict(self):
+        data = model.change(self.data, "set_stock", {"name": "Rice", "quantity": 3}, self.today)
+        data = model.change(data, "adjust_stock", {"name": "Rice", "delta": -1, "undo_id": "a"}, self.today)
+        data = model.change(data, "adjust_stock", {"name": "Rice", "delta": -1, "undo_id": "b"}, self.today)
+        with self.assertRaises(ValueError):
+            model.change(data, "undo_inventory", {"undo_id": "a"}, self.today)
+        data = model.change(data, "undo_inventory", {"undo_id": "b"}, self.today)
+        data = model.change(data, "undo_inventory", {"undo_id": "a"}, self.today)
+        self.assertEqual(model.snapshot(data, self.today)["stock"]["Rice"]["quantity"], 3)
+
+    def test_undo_meal_empty(self):
+        data = model.change(self.data, "upsert_recipe", {"recipe_id": "demo", "stock_items": ["Rice"]}, self.today)
+        data = model.change(data, "set_stock", {"name": "Rice", "quantity": 4}, self.today)
+        data = model.change(data, "set_plan", {"entries": [{"date": self.today, "recipe_id": "demo"}]}, self.today)
+        data = model.change(data, "record_stock_use", {"date": self.today, "recipe_id": "demo", "name": "Rice", "mode": "empty", "undo_id": "a"}, self.today)
+        data = model.change(data, "undo_inventory", {"undo_id": "a"}, self.today)
+        self.assertEqual(model.snapshot(data, self.today)["stock"]["Rice"]["quantity"], 4)
+        self.assertFalse(model.snapshot(data, self.today)["today"]["stock_items"][0]["recorded"])
+
 
 if __name__ == "__main__":
     unittest.main()

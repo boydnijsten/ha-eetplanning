@@ -1,6 +1,6 @@
 # Eetplanning for Home Assistant
 
-Early development version 0.1.10. Local recipes, ratings, date-based meal planning and freezer batches with a compact Lovelace card. No cloud API or personal data in this repository.
+Early development version 0.1.11. Local recipes, ratings, date-based meal planning and freezer batches with a compact Lovelace card. No cloud API or personal data in this repository.
 
 ## Installation (development preview)
 
@@ -81,3 +81,7 @@ From v0.1.9 onward, use `/eetplanning/eetplanning-card.js` without a version suf
 ### Stable popup rendering and freezer
 
 Dialogs are explicitly fixed and centered in the viewport. Existing popup controls are updated in place on data changes, scroll positions are retained, and stock management tiles have fixed heights. The freezer shortcut and expiry warning open a freezer modal; tap a batch to take one portion. Empty batches remain in their original slot until closing the modal to avoid accidental taps on shifted items. Verify behavior on the target display.
+
+### Undo inventory actions
+
+Stock and freezer dialogs have a fixed Undo button. It reverses the most recent successfully recorded tap (including meal-specific stock use and empty marking), and repeated undo goes backwards through the current card's action stack. The original freezer batch and dates are restored even after its last portion was removed. Undo records are stored server-side with a bounded journal; the card's local undo stack lasts until the dashboard is reloaded. If another action changed the affected record, undo is rejected rather than overwriting that change. Manual absolute count edits and shopping actions are not part of this undo stack.
