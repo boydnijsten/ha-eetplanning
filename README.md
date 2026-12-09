@@ -1,12 +1,12 @@
 # Eetplanning for Home Assistant
 
-Early development version 0.1.6. Local recipes, ratings, date-based meal planning and freezer batches with a compact Lovelace card. No cloud API or personal data in this repository.
+Early development version 0.1.7. Local recipes, ratings, date-based meal planning and freezer batches with a compact Lovelace card. No cloud API or personal data in this repository.
 
 ## Installation (development preview)
 
 1. Back up Home Assistant. In HACS add this repository as a custom repository, category **Integration**; download the default branch. Alternatively copy the `custom_components/eetplanning` folder into your HA configuration.
 2. Restart HA at a convenient time. Settings > Devices & services > Add integration > Eetplanning.
-3. In Settings > Dashboards > Resources (advanced mode), add `/eetplanning/eetplanning-card.js?v=0.1.6` as JavaScript module.
+3. In Settings > Dashboards > Resources (advanced mode), add `/eetplanning/eetplanning-card.js?v=0.1.7` as JavaScript module.
 4. Add a manual card to an existing dashboard:
 
 ```yaml
@@ -65,3 +65,7 @@ The card labels all five rating choices and displays the saved label in Today an
 ### Popup layout
 
 The Today stock shortcut and the Shopping stock manager open the same native modal. It supports all stock or today's linked products, with counts, adjustments, corrections and replenishment shortcuts. Adding shopping items opens a separate modal with the same category and product grid layout. Square category buttons are horizontally scrollable, with icons, text and category accent colors; product tiles reuse their category color. No Browser Mod dependency. Popup layout must be verified on Wall Display XL.
+
+### Stock popup modes
+
+Pakken is the compact default: tap a product tile to subtract one unit, with zero and unknown counts disabled. Beheren shows plus/minus, direct count correction, product creation and shopping shortcuts. Dit gerecht keeps the meal-specific once-per-product registration and the explicit empty action. All modes use the same local inventory. The Shopping stock manager opens directly in Beheren. Category buttons are 64 px square and compact grids use a 100 px minimum tile width.
