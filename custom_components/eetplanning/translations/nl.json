@@ -1,0 +1,13 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Eetplanning",
+        "description": "Maak een lokale eetplanningdatabase aan."
+      }
+    },
+    "abort": {
+      "already_configured": "Eetplanning is al ingesteld."
+    }
+  }
+}

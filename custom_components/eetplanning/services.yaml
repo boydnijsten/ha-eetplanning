@@ -1,0 +1,51 @@
+get_data:
+  name: Read meal database
+  description: Return all recipes, planned dates, freezer batches, history and preferences.
+upsert_recipe:
+  name: Save recipe
+  description: "Payload: recipe_id, name, category, ingredients (list of strings), rating (1–5 or null), notes. Existing unspecified fields are retained."
+  fields:
+    payload:
+      required: true
+      selector:
+        object:
+set_plan:
+  name: Set meal plan
+  description: "Payload: entries list of objects with date and recipe_id, or date and label for eating elsewhere. Completed dates cannot be changed."
+  fields:
+    payload:
+      required: true
+      selector:
+        object:
+finish_meal:
+  name: Finish meal
+  description: "Payload: date, recipe_id (null for external meal), optional rating, portions (0–100). A date can only be completed once."
+  fields:
+    payload:
+      required: true
+      selector:
+        object:
+add_freezer:
+  name: Add freezer batch
+  description: "Payload: recipe_id, portions, optional frozen_on and batch_id."
+  fields:
+    payload:
+      required: true
+      selector:
+        object:
+consume_freezer:
+  name: Consume freezer portions
+  description: "Payload: batch_id, portions (default 1)."
+  fields:
+    payload:
+      required: true
+      selector:
+        object:
+set_preferences:
+  name: Set preferences
+  description: "Payload: preferences object; merges top-level keys."
+  fields:
+    payload:
+      required: true
+      selector:
+        object:
