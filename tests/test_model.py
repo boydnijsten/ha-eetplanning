@@ -98,6 +98,14 @@ class ModelTests(unittest.TestCase):
         data = model.change(data, "record_stock_use", {"date": self.today, "recipe_id": "demo", "name": "Rice", "mode": "empty"}, self.today)
         self.assertEqual(model.snapshot(data, self.today)["stock"]["Rice"]["quantity"], 0)
 
+    def test_stock_category_preserved(self):
+        data = model.change(self.data, "set_stock", {"name": "Rice", "quantity": 3, "category": "Dry"}, self.today)
+        data = model.change(data, "adjust_stock", {"name": "Rice", "delta": -1}, self.today)
+        self.assertEqual(model.snapshot(data, self.today)["stock"]["Rice"]["category"], "Dry")
+        self.assertEqual(model.snapshot(data, self.today)["stock"]["Rice"]["quantity"], 2)
+        data = model.change(data, "set_stock", {"name": "Pasta", "quantity": 1}, self.today)
+        self.assertEqual(model.snapshot(data, self.today)["stock"]["Pasta"]["category"], "Droge voorraad")
+
 
 if __name__ == "__main__":
     unittest.main()

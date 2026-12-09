@@ -1,12 +1,12 @@
 # Eetplanning for Home Assistant
 
-Early development version 0.1.3. Local recipes, ratings, date-based meal planning and freezer batches with a compact Lovelace card. No cloud API or personal data in this repository.
+Early development version 0.1.4. Local recipes, ratings, date-based meal planning and freezer batches with a compact Lovelace card. No cloud API or personal data in this repository.
 
 ## Installation (development preview)
 
 1. Back up Home Assistant. In HACS add this repository as a custom repository, category **Integration**; download the default branch. Alternatively copy the `custom_components/eetplanning` folder into your HA configuration.
 2. Restart HA at a convenient time. Settings > Devices & services > Add integration > Eetplanning.
-3. In Settings > Dashboards > Resources (advanced mode), add `/eetplanning/eetplanning-card.js?v=0.1.3` as JavaScript module.
+3. In Settings > Dashboards > Resources (advanced mode), add `/eetplanning/eetplanning-card.js?v=0.1.4` as JavaScript module.
 4. Add a manual card to an existing dashboard:
 
 ```yaml
@@ -53,3 +53,7 @@ Quality dates are three calendar months after freezing, not automatic safety exp
 This is a development preview, not a validated stable release. Shopping list synchronization, push notifications, post-save correction flows and additional end-to-end tests remain to be implemented.
 
 Run the standalone model tests with `python -m unittest discover -s tests`. Live HA and Wall Display testing is required.
+
+### Quick stock access
+
+Today includes a direct link to take items from stock independently of a meal. Products are grouped by editable category and searchable. Use the separate meal-specific action if taking stock for today's linked recipe to avoid double recording. Stock categories are suggested for known product types and otherwise default to Overig. The same groups are used in stock management and shopping favorites. The set_stock action also accepts a category string.

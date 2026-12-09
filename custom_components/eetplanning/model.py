@@ -64,13 +64,26 @@ def batch(data, recipe_id, portions, frozen_on, batch_id=None):
     return key
 
 
+def default_stock_category(name):
+    value = name.casefold()
+    if any(x in value for x in ("pommes", "diepvries", "krieltjes", "friet")):
+        return "Diepvries"
+    if any(x in value for x in ("pasta", "rijst", "noedels", "couscous", "bloem")):
+        return "Droge voorraad"
+    if any(x in value for x in ("pot", "blik", "boontjes", "wortelen", "rode kool")):
+        return "Potten & blikken"
+    return "Overig"
+
+
 def stock_record(data, name):
     """Normalize legacy status strings without inventing a quantity."""
     value = data.get("stock", {}).get(name)
     if isinstance(value, dict):
         return {"quantity": value.get("quantity"), "unit": value.get("unit", "verpakking"),
-                "minimum": value.get("minimum", 1)}
-    return {"quantity": 0 if value == "out" else None, "unit": "verpakking", "minimum": 1}
+                "minimum": value.get("minimum", 1),
+                "category": value.get("category") or default_stock_category(name)}
+    return {"quantity": 0 if value == "out" else None, "unit": "verpakking", "minimum": 1,
+            "category": default_stock_category(name)}
 
 
 def stock_names(data):
@@ -205,6 +218,8 @@ def change(current, operation, p, today):
             record["unit"] = string(p["unit"], 32)
         if "minimum" in p:
             record["minimum"] = integer(p["minimum"], 0, 10000)
+        if "category" in p:
+            record["category"] = string(p["category"], 60)
         if "quantity" in p:
             value = p["quantity"]
             record["quantity"] = None if value is None else integer(value, 0, 10000)

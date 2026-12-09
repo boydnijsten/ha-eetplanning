@@ -59,7 +59,7 @@ set_prep_task:
         object:
 set_stock:
   name: Set pantry quantity
-  description: "Payload: name, quantity (integer 0–10000 or null if unknown), optional unit and minimum. Absolute counted quantity."
+  description: "Payload: name, quantity (integer 0–10000 or null if unknown), optional unit, minimum and category. Absolute counted quantity."
   fields:
     payload:
       required: true
