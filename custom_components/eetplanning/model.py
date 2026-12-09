@@ -108,7 +108,9 @@ def stock_record(data, name):
             "comparison_size": v.get("comparison_size", 1),
             "comparison_unit": v.get("comparison_unit") or unit,
             "comparison_group": v.get("comparison_group") or name,
-            "portion_size": v.get("portion_size"), "display_mode": v.get("display_mode", "stock")}
+            "portion_size": v.get("portion_size"), "display_mode": v.get("display_mode", "stock"),
+            "brand": v.get("brand"), "product_text": v.get("product_text"),
+            "product_url": v.get("product_url"), "ean": v.get("ean")}
 
 
 def priced_stock(data, name):
@@ -301,6 +303,21 @@ def change(current, operation, p, today):
             record["comparison_unit"] = record["unit"]
         if "package_price" in p:
             record["package_price"] = None if p["package_price"] is None else stock_number(p["package_price"], 0, 100000, 2)
+        for field, limit in (("brand", 100), ("product_text", 1000)):
+            if field in p:
+                value = p[field]
+                record[field] = None if value is None or value == "" else string(value, limit)
+        if "product_url" in p:
+            record["product_url"] = recipe_url(p["product_url"])
+        if "ean" in p:
+            value = p["ean"]
+            if value is None or value == "":
+                record["ean"] = None
+            else:
+                value = string(value, 14)
+                if len(value) not in (8, 12, 13, 14) or not value.isascii() or not value.isdigit():
+                    raise ValueError("EAN/GTIN must be 8, 12, 13 or 14 digits")
+                record["ean"] = value
         if "portion_size" in p:
             record["portion_size"] = None if p["portion_size"] is None else stock_number(p["portion_size"], 0.001)
         if "display_mode" in p:

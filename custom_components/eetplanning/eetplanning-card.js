@@ -1,4 +1,4 @@
-const EETPLANNING_CARD_VERSION = "0.1.17";
+const EETPLANNING_CARD_VERSION = "0.1.18";
 const STOCK_UNITS = ["stuk","fles","blik","pot","zak","pak","rol","doos","verpakking","kg","g","liter","ml"];
 const PACK_UNITS = ["stuk","fles","blik","pot","zak","pak","rol","doos","verpakking","sixpack","multipack","tray","krat","bundel"];
 const COMPARISON_UNITS = ["stuk","kg","liter"];
@@ -11,7 +11,7 @@ const stockFmt=(n,d=3)=>Number(n).toLocaleString("nl-NL",{maximumFractionDigits:
 const unitLabel=(u,n)=>Number(n)===1?u:(UNIT_PLURALS[u]||u);
 function stockDisplay(record) {
   const q=record.quantity,unit=record.unit||"stuk",pack=record.package_size??1,portion=record.portion_size,comp=record.comparison_unit||unit, factor=record.comparison_size??1;
-  if(q==null)return {value:"?",unit:"Nog tellen",detail:""};
+  if(q==null)return {value:"?",unit:"Nog tellen",detail:"",details:[]};
   const items=[{mode:"stock",n:q,u:unitLabel(unit,q)}];
   if(pack>0&&(pack!==1||record.package_unit!==unit)) {
     const n=q/pack;items.push({mode:"packages",n,u:unitLabel(record.package_unit||"verpakking",n)+" eq."});
@@ -24,7 +24,11 @@ function stockDisplay(record) {
   }
   const main=items.find(i=>i.mode===record.display_mode)||items[0];
   const rest=items.filter(i=>i!==main).sort((a,b)=>a.mode==="stock"?-1:b.mode==="stock"?1:0);
-  return {value:stockFmt(main.n,main.mode==="packages"?2:3),unit:main.u,detail:rest.map(i=>stockFmt(i.n,i.mode==="packages"?2:3)+" "+i.u).join(" · ")};
+  // Do not display the same physical quantity twice (e.g. 1200 g and 1.2 kg).
+  const physical=PHYSICAL_UNITS[unit];
+  const visible=rest.filter(i=>!(physical&&i.mode==="comparison"&&items.some(x=>x.mode==="stock"))&&!(physical&&main.mode==="comparison"&&i.mode==="stock"));
+  const details=visible.map(i=>stockFmt(i.n,i.mode==="packages"?2:3)+" "+i.u);
+  return {value:stockFmt(main.n,main.mode==="packages"?2:3),unit:main.u,detail:details.join(" · "),details};
 }
 function stockPackageLabel(e) {
   const type=e.package_unit||"verpakking";
@@ -212,7 +216,7 @@ class EetplanningCard extends HTMLElement {
     const kind=physical?(physical[0]==="kg"?"weight":"volume"):["kg","liter"].includes(record.comparison_unit)?"content":"count";
     this.stockEditor={name,quantity:record.quantity??"",unit,originalUnit:unit,minimum:record.minimum??1,category:record.category||"Overig",
       step:record.step??1,package_size:record.package_size??1,package_unit:record.package_unit||"verpakking",package_price:record.package_price??"",
-      comparison_size:record.comparison_size??physical?.[1]??1,comparison_unit:record.comparison_unit||physical?.[0]||"stuk",comparison_group:record.comparison_group||name,portion_size:record.portion_size??"",display_mode:record.display_mode||"stock",kind};
+      comparison_size:record.comparison_size??physical?.[1]??1,comparison_unit:record.comparison_unit||physical?.[0]||"stuk",comparison_group:record.comparison_group||name,portion_size:record.portion_size??"",display_mode:record.display_mode||"stock",kind,brand:record.brand??"",product_text:record.product_text??"",product_url:record.product_url??"",ean:record.ean??""};
     this.error="";this.render();
   }
   stockPricePreview(e) {
@@ -248,10 +252,16 @@ class EetplanningCard extends HTMLElement {
        (e.portion_size!==""&&!valid(e.portion_size,0.001))||(e.package_price!==""&&!valid(e.package_price,0,2,100000))||![e.unit,e.category,e.package_unit,e.comparison_unit,e.comparison_group].every(v=>String(v).trim())){
       this.error="Controleer de aantallen, stapgrootte en eenheden";this.render();return;
     }
+    if(e.product_url.trim()){
+      try {const u=new URL(e.product_url.trim());if(!["http:","https:"].includes(u.protocol)||!u.hostname||u.username||u.password)throw Error();}
+      catch(_){this.error="Gebruik een geldige http(s)-productlink";this.render();return;}
+    }
+    if(e.ean.trim()&&!/^(?:[0-9]{8}|[0-9]{12,14})$/.test(e.ean.trim())){this.error="EAN/GTIN moet 8, 12, 13 of 14 cijfers bevatten";this.render();return;}
     const ok=await this.call("set_stock",{name:e.name,quantity:e.quantity===""?null:Number(e.quantity),unit:e.unit,minimum:Number(e.minimum),category:e.category,
       step:Number(e.step),package_size:Number(e.package_size),package_unit:e.package_unit,package_price:e.package_price===""?null:Number(e.package_price),
       comparison_size:Number(e.comparison_size),comparison_unit:e.comparison_unit,comparison_group:e.comparison_group,
-      portion_size:e.portion_size===""?null:Number(e.portion_size),display_mode:e.display_mode});
+      portion_size:e.portion_size===""?null:Number(e.portion_size),display_mode:e.display_mode,
+      brand:e.brand.trim()||null,product_text:e.product_text.trim()||null,product_url:e.product_url.trim()||null,ean:e.ean.trim()||null});
     if(ok){this.stockEditor=null;this.render();}
   }
   renderStockEditor(card) {
@@ -265,7 +275,7 @@ class EetplanningCard extends HTMLElement {
     const field=(parent,label,key,options={})=>{
       const wrap=this.node("label",undefined,"stock-edit-field"+(options.wide?" wide":""));
       wrap.append(this.node("span",label,"stock-edit-label"));
-      const input=this.node(options.choices?"select":"input");
+      const input=this.node(options.choices?"select":options.multiline?"textarea":"input");
       input.setAttribute("aria-label",label);input.disabled=this.busy||Boolean(options.disabled);
       if(options.choices){
         const values=[...options.choices];
@@ -291,7 +301,7 @@ class EetplanningCard extends HTMLElement {
           this.render();
         };
       } else {
-        input.type=options.type||"text";input.value=e[key];
+        if(options.multiline)input.rows=3;else input.type=options.type||"text";input.value=e[key];
         if(input.type==="number"){input.min=String(options.min??0);input.max=String(options.max??1000000);input.step=options.step||"0.001";input.inputMode="decimal";}
         else {input.maxLength=options.maxLength||100;if(options.list)input.setAttribute("list",options.list);}
         if(options.placeholder) input.placeholder=options.placeholder;
@@ -340,6 +350,11 @@ class EetplanningCard extends HTMLElement {
     preview.append(this.node("span","Berekende eenheidsprijs","small"),this.node("strong",this.stockPricePreview(e),"stock-price-value"));
     const derived=this.node("div",this.stockDerivedPreview(e),"stock-derived-value small");
     card.append(preview,derived);
+    const product=section("4. Productherkenning (optioneel)","Voor het herkennen van exacte producten en vergelijken van aanbiedingen door externe assistenten.");
+    field(product,"Merk","brand",{placeholder:"Bijv. Aviko",maxLength:100});
+    field(product,"EAN / GTIN","ean",{placeholder:"Barcode (optioneel)",maxLength:14});
+    field(product,"Productomschrijving","product_text",{wide:true,multiline:true,maxLength:1000,placeholder:"Volledige naam, variant, voorkeuren of kenmerken"});
+    field(product,"Productlink","product_url",{wide:true,type:"url",maxLength:2048,placeholder:"https://...",help:"Link naar een winkel- of fabrikantpagina. Wordt opgeslagen, niet automatisch opgehaald."});
   }
   stockGroups(stock) {
     const groups=new Map();
@@ -443,8 +458,10 @@ class EetplanningCard extends HTMLElement {
       const display=stockDisplay(record);
       tile.append(this.node("span",name,"product-name"),
         this.node("strong",display.value,"take-count"),
-        this.node("span",display.unit,"small"),
-        this.node("span",display.detail||"","small stock-take-detail"));
+        this.node("span",display.unit,"small"));
+      const details=this.node("div",undefined,"stock-take-detail");
+      for(const line of display.details)details.append(this.node("span",line,"stock-take-line"));
+      tile.append(details);
       return tile;
     }
     const tile=this.node("div",undefined,"product-tile manage-tile");
@@ -494,7 +511,7 @@ class EetplanningCard extends HTMLElement {
     for(const attr of [...oldNode.attributes]) if(!newNode.hasAttribute(attr.name)) oldNode.removeAttribute(attr.name);
     for(const attr of [...newNode.attributes]) if(oldNode.getAttribute(attr.name)!==attr.value) oldNode.setAttribute(attr.name,attr.value);
     for(const event of ["onclick","oninput","onkeydown","onchange"]) oldNode[event]=newNode[event];
-    if(oldNode.tagName==="INPUT"&&oldNode.value!==newNode.value) oldNode.value=newNode.value;
+    if(["INPUT","TEXTAREA"].includes(oldNode.tagName)&&oldNode.value!==newNode.value) oldNode.value=newNode.value;
     const before=[...oldNode.childNodes],after=[...newNode.childNodes];
     for(let i=0;i<after.length;i++){
       if(before[i]) this.syncPopupNode(before[i],after[i]);
@@ -797,7 +814,8 @@ class EetplanningCard extends HTMLElement {
       .stock-edit-field{display:flex;flex-direction:column;gap:3px;min-width:0}
       .stock-edit-field.wide{grid-column:1/-1}
       .stock-edit-label{font-size:12px;color:var(--secondary-text-color);font-weight:500;line-height:1.3}
-      .stock-edit-field input,.stock-edit-field select{width:100%;min-width:0;min-height:40px}
+      .stock-edit-field input,.stock-edit-field select,.stock-edit-field textarea{width:100%;min-width:0;min-height:40px;box-sizing:border-box}
+      .stock-edit-field textarea{font:inherit;color:var(--primary-text-color);background:var(--secondary-background-color);border:1px solid var(--divider-color);border-radius:8px;padding:8px;resize:vertical}
       .stock-edit-field select:disabled,.stock-edit-field input:disabled{opacity:.65}
       .stock-price-preview{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:12px 10px;border-radius:8px;background:var(--secondary-background-color);margin:8px 0}
       .stock-price-value{text-align:right;font-size:15px;font-variant-numeric:tabular-nums}
@@ -815,11 +833,12 @@ class EetplanningCard extends HTMLElement {
       .product-grid.manage-grid{grid-template-columns:repeat(auto-fill,minmax(min(154px,100%),1fr))}
       .product-tile{box-sizing:border-box;border:1px solid var(--divider-color);border-top:3px solid var(--cat);background:var(--secondary-background-color);background:color-mix(in srgb,var(--cat) 8%,var(--card-background-color));border-radius:12px;padding:10px;display:flex;flex-direction:column;gap:5px;min-width:0}
       .product-name{font-weight:600;font-size:13px;overflow-wrap:anywhere}
-      .take-tile{height:122px;min-height:122px;align-items:center;justify-content:center;text-align:center;padding:5px;gap:2px;touch-action:manipulation}
+      .take-tile{height:146px;min-height:146px;align-items:center;justify-content:center;text-align:center;padding:5px;gap:2px;touch-action:manipulation}
       .take-tile .product-name{flex:0 0 32px;width:100%;height:32px;line-height:16px}
       .take-tile .take-count{flex:0 0 25px;line-height:25px}
       .take-tile .small{line-height:16px}
-      .take-tile .stock-take-detail{font-size:10px;white-space:normal;line-height:13px;min-height:26px;max-height:26px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+      .take-tile .stock-take-detail{width:100%;min-height:48px;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:1px;flex-shrink:0;overflow:hidden}
+      .take-tile .stock-take-line{display:block;font-size:12px;line-height:15px;max-width:100%;white-space:normal;overflow-wrap:anywhere;color:var(--secondary-text-color);font-weight:500}
       .stock-derived-value{padding:0 10px 10px;line-height:1.5}
       .take-tile:active:not(:disabled){background:color-mix(in srgb,var(--cat) 32%,var(--card-background-color))}
       .take-tile.empty{opacity:.55}

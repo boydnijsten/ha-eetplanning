@@ -80,6 +80,10 @@ Stock quantity, purchase pack size and comparable content are independent:
 | `comparison_group` | Identifier for comparable product variants | Cola |
 | `portion_size` | Optional quantity per serving, in stock units | null |
 | `display_mode` | Primary display: stock, packages, portions or comparison | stock |
+| `brand` | Optional product brand | Example brand |
+| `product_text` | Optional full product description or matching preferences | Cola original, 1.5 L |
+| `product_url` | Optional HTTP(S) product reference URL | null |
+| `ean` | Optional EAN/GTIN as a string, preserving leading zeros | null |
 
 The stock sensor exposes `unit_price` calculated as:
 
@@ -93,7 +97,7 @@ For a product stored in grams, such as a 600 g bag of pommes duchesse, set `pack
 
 When changing a product's stock unit, existing quantities are not automatically converted. Check the quantity, minimum, step and package size.
 
-The frontend provides standard unit choices. API clients should supply consistent units and conversion factors explicitly. Comparable products can share a comparison group; external clients can use reference prices to evaluate different package sizes. Automated offer discovery is not part of this integration.
+The frontend provides standard unit choices. API clients should supply consistent units and conversion factors explicitly. Comparable products can share a comparison group; external clients can use reference prices to evaluate different package sizes. Optional product descriptions, brand, reference URLs and EAN/GTIN identifiers help external clients identify products and compare offers. Product links are stored as references; the integration does not fetch product pages or automatically populate metadata. Automated offer discovery is not part of this integration.
 
 ### Freezer inventory
 

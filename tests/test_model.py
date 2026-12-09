@@ -172,6 +172,20 @@ class ModelTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             model.change(data, "adjust_stock", {"name": "Rice", "portions": -1}, self.today)
 
+    def test_product_metadata(self):
+        data = model.change(self.data, "set_stock", {"name": "Pommes", "quantity": 1200, "brand": "Example", "product_text": "Pommes duchesse 600 g", "product_url": "https://example.com/product", "ean": "0123456789012"}, self.today)
+        data = model.change(data, "adjust_stock", {"name": "Pommes", "delta": -150}, self.today)
+        view = model.snapshot(data, self.today)["stock"]["Pommes"]
+        self.assertEqual(view["ean"], "0123456789012")
+        self.assertEqual(view["brand"], "Example")
+        self.assertEqual(view["product_text"], "Pommes duchesse 600 g")
+        self.assertEqual(view["product_url"], "https://example.com/product")
+        for payload in ({"ean": "123"}, {"product_url": "javascript:alert(1)"}):
+            with self.assertRaises(ValueError):
+                model.change(data, "set_stock", {"name": "Pommes", **payload}, self.today)
+        data = model.change(data, "set_stock", {"name": "Pommes", "ean": None, "product_url": None}, self.today)
+        self.assertIsNone(model.snapshot(data, self.today)["stock"]["Pommes"]["ean"])
+
 
 if __name__ == "__main__":
     unittest.main()
