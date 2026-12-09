@@ -107,13 +107,25 @@ def stock_record(data, name):
             "package_price": v.get("package_price"),
             "comparison_size": v.get("comparison_size", 1),
             "comparison_unit": v.get("comparison_unit") or unit,
-            "comparison_group": v.get("comparison_group") or name}
+            "comparison_group": v.get("comparison_group") or name,
+            "portion_size": v.get("portion_size"), "display_mode": v.get("display_mode", "stock")}
 
 
 def priced_stock(data, name):
     r = stock_record(data, name)
     price = r["package_price"]
-    return {**r, "unit_price": None if price is None else round(price / (r["package_size"] * r["comparison_size"]), 4)}
+    q, portion = r["quantity"], r["portion_size"]
+    pack = Decimal(str(r["package_size"]))
+    factor = Decimal(str(r["comparison_size"]))
+    amount = None if q is None else Decimal(str(q))
+    serving = None if portion is None else Decimal(str(portion))
+    return {**r,
+            "unit_price": None if price is None else round(float(Decimal(str(price)) / (pack * factor)), 4),
+            "package_equivalent": None if amount is None else round(float(amount / pack), 6),
+            "comparison_quantity": None if amount is None else float(amount * factor),
+            "portions_available": None if amount is None or serving is None else int(amount // serving),
+            "portions_per_package": None if serving is None else round(float(pack / serving), 6),
+            "price_per_portion": None if serving is None or price is None else round(float(Decimal(str(price)) * serving / pack), 4)}
 
 
 def stock_names(data):
@@ -289,6 +301,16 @@ def change(current, operation, p, today):
             record["comparison_unit"] = record["unit"]
         if "package_price" in p:
             record["package_price"] = None if p["package_price"] is None else stock_number(p["package_price"], 0, 100000, 2)
+        if "portion_size" in p:
+            record["portion_size"] = None if p["portion_size"] is None else stock_number(p["portion_size"], 0.001)
+        if "display_mode" in p:
+            if p["display_mode"] not in ("stock", "packages", "portions", "comparison"):
+                raise ValueError("Invalid stock display mode")
+            record["display_mode"] = p["display_mode"]
+        if record["display_mode"] == "portions" and record["portion_size"] is None:
+            if "display_mode" in p:
+                raise ValueError("A portion size is required for portion display")
+            record["display_mode"] = "stock"
         if "category" in p:
             record["category"] = string(p["category"], 60)
         if "quantity" in p:
@@ -312,6 +334,10 @@ def change(current, operation, p, today):
             delta = float(Decimal(str(record["step"])) * integer(p["steps"], -1000, 1000))
         elif "packages" in p:
             delta = float(Decimal(str(record["package_size"])) * integer(p["packages"], -1000, 1000))
+        elif "portions" in p:
+            if record["portion_size"] is None:
+                raise ValueError("Set the portion size first")
+            delta = float(Decimal(str(record["portion_size"])) * integer(p["portions"], -1000, 1000))
         else:
             delta = stock_number(p["delta"], -1000000)
         if record["quantity"] is None:

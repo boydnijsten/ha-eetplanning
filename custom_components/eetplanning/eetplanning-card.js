@@ -1,8 +1,38 @@
-const EETPLANNING_CARD_VERSION = "0.1.16";
+const EETPLANNING_CARD_VERSION = "0.1.17";
 const STOCK_UNITS = ["stuk","fles","blik","pot","zak","pak","rol","doos","verpakking","kg","g","liter","ml"];
 const PACK_UNITS = ["stuk","fles","blik","pot","zak","pak","rol","doos","verpakking","sixpack","multipack","tray","krat","bundel"];
 const COMPARISON_UNITS = ["stuk","kg","liter"];
 const PHYSICAL_UNITS = {kg:["kg",1],g:["kg",0.001],liter:["liter",1],ml:["liter",0.001]};
+const COUNT_UNITS = STOCK_UNITS.filter(u=>!PHYSICAL_UNITS[u]);
+const UNIT_PLURALS = {stuk:"stuks",fles:"flessen",blik:"blikken",pot:"potten",zak:"zakken",pak:"pakken",rol:"rollen",doos:"dozen",verpakking:"verpakkingen",sixpack:"sixpacks",multipack:"multipacks",tray:"trays",krat:"kratten",bundel:"bundels"};
+const STOCK_DISPLAY = {stock:"Voorraadeenheid",packages:"Verpakkingen (equivalent)",portions:"Hele porties",comparison:"Gewicht / inhoud"};
+const STOCK_KIND = {weight:"Gewicht",volume:"Volume",content:"Aantal met inhoud",count:"Aantal"};
+const stockFmt=(n,d=3)=>Number(n).toLocaleString("nl-NL",{maximumFractionDigits:d,useGrouping:false});
+const unitLabel=(u,n)=>Number(n)===1?u:(UNIT_PLURALS[u]||u);
+function stockDisplay(record) {
+  const q=record.quantity,unit=record.unit||"stuk",pack=record.package_size??1,portion=record.portion_size,comp=record.comparison_unit||unit, factor=record.comparison_size??1;
+  if(q==null)return {value:"?",unit:"Nog tellen",detail:""};
+  const items=[{mode:"stock",n:q,u:unitLabel(unit,q)}];
+  if(pack>0&&(pack!==1||record.package_unit!==unit)) {
+    const n=q/pack;items.push({mode:"packages",n,u:unitLabel(record.package_unit||"verpakking",n)+" eq."});
+  }
+  if(portion>0) {
+    const n=record.portions_available??Math.floor(q/portion+1e-10);items.push({mode:"portions",n,u:n===1?"portie":"porties"});
+  }
+  if(comp!==unit||factor!==1) {
+    const n=record.comparison_quantity??q*factor;items.push({mode:"comparison",n,u:unitLabel(comp,n)});
+  }
+  const main=items.find(i=>i.mode===record.display_mode)||items[0];
+  const rest=items.filter(i=>i!==main).sort((a,b)=>a.mode==="stock"?-1:b.mode==="stock"?1:0);
+  return {value:stockFmt(main.n,main.mode==="packages"?2:3),unit:main.u,detail:rest.map(i=>stockFmt(i.n,i.mode==="packages"?2:3)+" "+i.u).join(" · ")};
+}
+function stockPackageLabel(e) {
+  const type=e.package_unit||"verpakking";
+  if(e.unit==="g"||e.unit==="kg")return "Gewicht per "+type+" ("+e.unit+")";
+  if(e.unit==="ml"||e.unit==="liter")return "Inhoud per "+type+" ("+e.unit+")";
+  const plural=UNIT_PLURALS[e.unit];
+  return plural?plural.charAt(0).toUpperCase()+plural.slice(1)+" per "+type:"Hoeveelheid per "+type+" ("+e.unit+")";
+}
 const EETPLANNING_RATING_LABELS = [
   "", "Niet meer maken", "Viel tegen", "Prima voor de afwisseling",
   "Zeker vaker eten", "Absolute favoriet"
@@ -179,9 +209,10 @@ class EetplanningCard extends HTMLElement {
   editStock(name,record) {
     const unit=record.unit||"verpakking";
     const physical=PHYSICAL_UNITS[unit];
+    const kind=physical?(physical[0]==="kg"?"weight":"volume"):["kg","liter"].includes(record.comparison_unit)?"content":"count";
     this.stockEditor={name,quantity:record.quantity??"",unit,originalUnit:unit,minimum:record.minimum??1,category:record.category||"Overig",
       step:record.step??1,package_size:record.package_size??1,package_unit:record.package_unit||"verpakking",package_price:record.package_price??"",
-      comparison_size:record.comparison_size??physical?.[1]??1,comparison_unit:record.comparison_unit||physical?.[0]||"stuk",comparison_group:record.comparison_group||name};
+      comparison_size:record.comparison_size??physical?.[1]??1,comparison_unit:record.comparison_unit||physical?.[0]||"stuk",comparison_group:record.comparison_group||name,portion_size:record.portion_size??"",display_mode:record.display_mode||"stock",kind};
     this.error="";this.render();
   }
   stockPricePreview(e) {
@@ -192,17 +223,35 @@ class EetplanningCard extends HTMLElement {
   refreshStockPrice() {
     const target=this.shadowRoot.querySelector(".stock-price-value");
     if(target&&this.stockEditor) target.textContent=this.stockPricePreview(this.stockEditor);
+    const e=this.stockEditor;if(!e)return;
+    const preview=this.shadowRoot.querySelector(".stock-derived-value");
+    if(preview) preview.textContent=this.stockDerivedPreview(e);
+  }
+  stockDerivedPreview(e) {
+    const q=e.quantity===""?null:Number(e.quantity),pack=Number(e.package_size),portion=Number(e.portion_size);
+    const values=[];
+    if(q!=null&&Number.isFinite(q)&&q>=0&&pack>0)values.push(stockFmt(q/pack,2)+" "+unitLabel(e.package_unit,q/pack)+" equivalent");
+    if(q!=null&&Number.isFinite(q)&&q>=0&&portion>0)values.push(Math.floor(q/portion+1e-10)+" hele porties");
+    if(portion>0&&pack>0) {
+      values.push(stockFmt(pack/portion,2)+" porties per "+e.package_unit);
+      if(e.package_price!==""&&Number(e.package_price)>=0)values.push((Number(e.package_price)*portion/pack).toLocaleString("nl-NL",{style:"currency",currency:"EUR"})+" / portie");
+    }
+    return values.join(" · ")||"Vul de voorraad en verpakkingsinhoud in";
   }
   async saveStockEditor() {
     const e=this.stockEditor;if(!e||this.busy)return;
+    const physical=PHYSICAL_UNITS[e.unit];
+    if(physical){e.comparison_unit=physical[0];e.comparison_size=physical[1];}
+    if(e.display_mode==="portions"&&e.portion_size===""){this.error="Vul een portiegrootte in of kies een andere hoofdweergave";this.render();return;}
     const valid=(v,min=0,places=3,max=1000000)=>String(v).trim()!==""&&Number.isFinite(Number(v))&&Number(v)>=min&&Number(v)<=max&&Math.abs(Number(v)*10**places-Math.round(Number(v)*10**places))<0.00001;
     if((e.quantity!==""&&!valid(e.quantity))||!valid(e.minimum)||!valid(e.step,0.001)||!valid(e.package_size,0.001)||!valid(e.comparison_size,0.001)||
-       (e.package_price!==""&&!valid(e.package_price,0,2,100000))||![e.unit,e.category,e.package_unit,e.comparison_unit,e.comparison_group].every(v=>String(v).trim())){
+       (e.portion_size!==""&&!valid(e.portion_size,0.001))||(e.package_price!==""&&!valid(e.package_price,0,2,100000))||![e.unit,e.category,e.package_unit,e.comparison_unit,e.comparison_group].every(v=>String(v).trim())){
       this.error="Controleer de aantallen, stapgrootte en eenheden";this.render();return;
     }
     const ok=await this.call("set_stock",{name:e.name,quantity:e.quantity===""?null:Number(e.quantity),unit:e.unit,minimum:Number(e.minimum),category:e.category,
       step:Number(e.step),package_size:Number(e.package_size),package_unit:e.package_unit,package_price:e.package_price===""?null:Number(e.package_price),
-      comparison_size:Number(e.comparison_size),comparison_unit:e.comparison_unit,comparison_group:e.comparison_group});
+      comparison_size:Number(e.comparison_size),comparison_unit:e.comparison_unit,comparison_group:e.comparison_group,
+      portion_size:e.portion_size===""?null:Number(e.portion_size),display_mode:e.display_mode});
     if(ok){this.stockEditor=null;this.render();}
   }
   renderStockEditor(card) {
@@ -222,15 +271,21 @@ class EetplanningCard extends HTMLElement {
         const values=[...options.choices];
         if(e[key]&&!values.includes(e[key])) values.unshift(e[key]);
         for(const value of values){
-          const opt=this.node("option",options.choices.includes(value)?value:value+" (bestaand)");opt.value=value;
+          const opt=this.node("option",options.labels?.[value]||(options.choices.includes(value)?value:value+" (bestaand)"));opt.value=value;
           input.append(opt);
         }
         input.value=e[key];
         input.onchange=event=>{
           e[key]=event.currentTarget.value;
+          if(key==="kind"){
+            const allowed=e.kind==="weight"?["g","kg"]:e.kind==="volume"?["ml","liter"]:COUNT_UNITS;
+            if(!allowed.includes(e.unit))e.unit=allowed[0];
+            const physical=PHYSICAL_UNITS[e.unit];
+            e.comparison_unit=physical?.[0]||(e.kind==="content"?"liter":"stuk");e.comparison_size=physical?.[1]||1;
+          }
           if(key==="unit"){
             const physical=PHYSICAL_UNITS[e.unit];
-            e.comparison_unit=physical?.[0]||"stuk";e.comparison_size=physical?.[1]||1;
+            e.comparison_unit=physical?.[0]||(e.kind==="content"?e.comparison_unit:"stuk");e.comparison_size=physical?.[1]||1;
           }
           if(key==="comparison_unit"&&e.comparison_unit==="stuk") e.comparison_size=1;
           this.render();
@@ -247,10 +302,14 @@ class EetplanningCard extends HTMLElement {
     };
     const number={type:"number"};
     const stock=section("1. Voorraad","Hoeveel heb je en hoeveel pak je per keer?");
-    field(stock,"Eenheid","unit",{choices:STOCK_UNITS});
+    field(stock,"Producttype","kind",{choices:Object.keys(STOCK_KIND),labels:STOCK_KIND,wide:true});
+    const allowed=e.kind==="weight"?["g","kg"]:e.kind==="volume"?["ml","liter"]:COUNT_UNITS;
+    field(stock,"Voorraadeenheid","unit",{choices:allowed});
     field(stock,"Huidige voorraad ("+e.unit+")","quantity",{...number,placeholder:"Onbekend"});
     field(stock,"Per tik ("+e.unit+")","step",{...number,min:0.001});
     field(stock,"Minimum ("+e.unit+")","minimum",number);
+    field(stock,"Portiegrootte ("+e.unit+")","portion_size",{...number,min:0.001,placeholder:"Optioneel"});
+    field(stock,"Hoofdweergave","display_mode",{choices:Object.keys(STOCK_DISPLAY),labels:STOCK_DISPLAY});
     field(stock,"Categorie","category",{list:"stock-categories",wide:true,maxLength:60});
     const options=this.node("datalist");options.id="stock-categories";
     const categories=new Set(["Droge voorraad","Potten & blikken","Sauzen & kruiden","Dranken","Snacks","Diepvries","Huishouden","Baby","Vers","Overig",
@@ -260,20 +319,27 @@ class EetplanningCard extends HTMLElement {
     if(e.unit!==e.originalUnit) card.append(this.node("div","Eenheid gewijzigd: controleer zelf de voorraad, stap, minimum en verpakkingsinhoud. Er wordt niets automatisch omgerekend.","small warn"));
     const pack=section("2. Aankoopverpakking","Wat koop je meestal in de winkel?");
     field(pack,"Verpakkingstype","package_unit",{choices:PACK_UNITS});
-    field(pack,"Aantal "+e.unit+" per verpakking","package_size",{...number,min:0.001});
+    field(pack,stockPackageLabel(e),"package_size",{...number,min:0.001});
     field(pack,"Normale prijs per verpakking (€)","package_price",{...number,max:100000,step:"0.01",placeholder:"Optioneel",wide:true});
     const compare=section("3. Prijsvergelijking","Vergelijk ook andere formaten en verpakkingen.");
     const physical=PHYSICAL_UNITS[e.unit];
-    field(compare,"Vergelijk op","comparison_unit",{choices:COMPARISON_UNITS,disabled:Boolean(physical)});
-    field(compare,"Inhoud per "+e.unit+" ("+e.comparison_unit+")","comparison_size",{...number,min:0.001,disabled:Boolean(physical)||e.comparison_unit==="stuk"});
-    field(compare,"Vergelijkingsgroep","comparison_group",{wide:true,help:"Bijv. Cola voor verschillende flesformaten van hetzelfde product."});
-    if(physical&&(e.comparison_unit!==physical[0]||Number(e.comparison_size)!==physical[1])){
-      const fix=this.button("Gebruik standaard "+physical[0],()=>{e.comparison_unit=physical[0];e.comparison_size=physical[1];this.render();},false,"full");
-      compare.append(fix);
+    if(physical) {
+      e.comparison_unit=physical[0];e.comparison_size=physical[1];
+      compare.append(this.node("div","Vergelijking automatisch per "+physical[0]+".","small wide"));
+    } else if(e.kind==="content") {
+      field(compare,"Vergelijk op","comparison_unit",{choices:["kg","liter"]});
+      field(compare,"Inhoud per "+e.unit+" ("+e.comparison_unit+")","comparison_size",{...number,min:0.001});
+    } else if(e.comparison_unit!=="stuk"&&e.comparison_unit!==e.unit) {
+      field(compare,"Vergelijk op","comparison_unit",{choices:COMPARISON_UNITS});
+      field(compare,"Inhoud per "+e.unit+" ("+e.comparison_unit+")","comparison_size",{...number,min:0.001});
+    } else {
+      compare.append(this.node("div","Vergelijking per "+e.unit+".","small wide"));
     }
+    field(compare,"Vergelijkingsgroep","comparison_group",{wide:true,help:"Bijv. Cola voor verschillende flesformaten van hetzelfde product."});
     const preview=this.node("div",undefined,"stock-price-preview");
     preview.append(this.node("span","Berekende eenheidsprijs","small"),this.node("strong",this.stockPricePreview(e),"stock-price-value"));
-    card.append(preview);
+    const derived=this.node("div",this.stockDerivedPreview(e),"stock-derived-value small");
+    card.append(preview,derived);
   }
   stockGroups(stock) {
     const groups=new Map();
@@ -335,12 +401,12 @@ class EetplanningCard extends HTMLElement {
     const main=this.node("div",undefined,"stock-manage-main");
     const label=this.node("div",undefined,"stock-manage-label");
     const product=this.node("div",name,"stock-manage-name");product.title=name;
-    const detail=this.node("div",record.unit+" · stap "+fmt(step)+" · min. "+fmt(record.minimum),"small");
+    const display=stockDisplay(record);
+    const detail=this.node("div",display.detail||record.unit+" · stap "+fmt(step)+" · min. "+fmt(record.minimum),"small");
     detail.title=detail.textContent;
     label.append(product,detail);
     const amount=this.node("div",undefined,"stock-manage-amount");
-    amount.append(this.node("strong",q==null?"?":fmt(q),"stock-manage-number"),
-      this.node("span",q==null?"Nog tellen":q===0?"Op":record.unit,"small"));
+    amount.append(this.node("strong",display.value,"stock-manage-number"),this.node("span",display.unit,"small"));
     const controls=this.node("div",undefined,"stock-manage-controls");
     const minus=this.button("−",()=>this.call("adjust_stock",{name,steps:-1}),q==null||q<step,"step");
     const plus=this.button("+",()=>this.call("adjust_stock",{name,steps:1}),q==null||q+step>1000000,"step");
@@ -355,8 +421,8 @@ class EetplanningCard extends HTMLElement {
     const status=q==null?"Nog tellen":q<=record.minimum?"Aanvullen":"";
     extra.append(this.node("span",[status,price].filter(Boolean).join(" · "),"small spacer"));
     if(pack!==step) {
-      const addPack=this.button("+"+fmt(pack)+" ("+(record.package_unit||"verpakking")+")",()=>this.call("adjust_stock",{name,packages:1}),q==null||q+pack>1000000,"back");
-      addPack.title="Voeg één verpakking toe";extra.append(addPack);
+      const addPack=this.button("+1 "+(record.package_unit||"verpakking"),()=>this.call("adjust_stock",{name,packages:1}),q==null||q+pack>1000000,"back");
+      addPack.title="Voeg "+fmt(pack)+" "+record.unit+" toe";extra.append(addPack);
     }
     const listed=this.onList(name);
     const shopping=this.button(listed?"✓ Op lijst":"+ Boodschappen",()=>this.addShopping(name),q==null||q>record.minimum||listed||this.shoppingLoading||!this.shoppingItems,"back");
@@ -374,9 +440,11 @@ class EetplanningCard extends HTMLElement {
       tile.style.setProperty("--cat",this.categoryMeta(category)[1]);
       tile.dataset.key=name;
       tile.setAttribute("aria-label",name+": "+(q==null?"nog niet geteld":q+" "+record.unit+" op voorraad")+(q>=step?", pak "+fmt(step):""));
+      const display=stockDisplay(record);
       tile.append(this.node("span",name,"product-name"),
-        this.node("strong",q==null?"?":fmt(q),"take-count"),
-        this.node("span",q==null?"Nog tellen":q===0?"Op":record.unit,"small"));
+        this.node("strong",display.value,"take-count"),
+        this.node("span",display.unit,"small"),
+        this.node("span",display.detail||"","small stock-take-detail"));
       return tile;
     }
     const tile=this.node("div",undefined,"product-tile manage-tile");
@@ -747,10 +815,12 @@ class EetplanningCard extends HTMLElement {
       .product-grid.manage-grid{grid-template-columns:repeat(auto-fill,minmax(min(154px,100%),1fr))}
       .product-tile{box-sizing:border-box;border:1px solid var(--divider-color);border-top:3px solid var(--cat);background:var(--secondary-background-color);background:color-mix(in srgb,var(--cat) 8%,var(--card-background-color));border-radius:12px;padding:10px;display:flex;flex-direction:column;gap:5px;min-width:0}
       .product-name{font-weight:600;font-size:13px;overflow-wrap:anywhere}
-      .take-tile{height:94px;min-height:94px;align-items:center;justify-content:center;text-align:center;padding:5px;gap:2px;touch-action:manipulation}
+      .take-tile{height:122px;min-height:122px;align-items:center;justify-content:center;text-align:center;padding:5px;gap:2px;touch-action:manipulation}
       .take-tile .product-name{flex:0 0 32px;width:100%;height:32px;line-height:16px}
       .take-tile .take-count{flex:0 0 25px;line-height:25px}
       .take-tile .small{line-height:16px}
+      .take-tile .stock-take-detail{font-size:10px;white-space:normal;line-height:13px;min-height:26px;max-height:26px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+      .stock-derived-value{padding:0 10px 10px;line-height:1.5}
       .take-tile:active:not(:disabled){background:color-mix(in srgb,var(--cat) 32%,var(--card-background-color))}
       .take-tile.empty{opacity:.55}
       .take-count{font-size:22px;line-height:1.15;font-variant-numeric:tabular-nums}

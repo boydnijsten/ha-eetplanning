@@ -147,6 +147,31 @@ class ModelTests(unittest.TestCase):
         self.assertEqual(record["quantity"], 8)
         self.assertEqual(record["unit_price"], 1)
 
+    def test_portions_and_reference_packages(self):
+        data = model.change(self.data, "set_stock", {"name": "Pommes", "quantity": 1200, "unit": "g", "step": 150, "portion_size": 150, "package_size": 600, "package_unit": "zak", "package_price": 2.4, "comparison_unit": "kg", "comparison_size": 0.001, "display_mode": "portions"}, self.today)
+        data = model.change(data, "adjust_stock", {"name": "Pommes", "portions": -1, "undo_id": "serving"}, self.today)
+        view = model.snapshot(data, self.today)["stock"]["Pommes"]
+        self.assertEqual(view["quantity"], 1050)
+        self.assertEqual(view["portions_available"], 7)
+        self.assertEqual(view["package_equivalent"], 1.75)
+        self.assertEqual(view["comparison_quantity"], 1.05)
+        self.assertEqual(view["portions_per_package"], 4)
+        self.assertEqual(view["price_per_portion"], 0.6)
+        self.assertEqual(view["unit_price"], 4)
+        data = model.change(data, "undo_inventory", {"undo_id": "serving"}, self.today)
+        self.assertEqual(model.snapshot(data, self.today)["stock"]["Pommes"]["quantity"], 1200)
+        data = model.change(data, "set_stock", {"name": "Pommes", "portion_size": None}, self.today)
+        self.assertEqual(model.snapshot(data, self.today)["stock"]["Pommes"]["display_mode"], "stock")
+
+    def test_portion_defaults_and_validation(self):
+        data = model.change(self.data, "set_stock", {"name": "Rice", "quantity": 0.5}, self.today)
+        self.assertIsNone(model.snapshot(data, self.today)["stock"]["Rice"]["portions_available"])
+        for size in (0, -1):
+            with self.assertRaises(ValueError):
+                model.change(data, "set_stock", {"name": "Rice", "portion_size": size}, self.today)
+        with self.assertRaises(ValueError):
+            model.change(data, "adjust_stock", {"name": "Rice", "portions": -1}, self.today)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -55,7 +55,7 @@ Ratings use a scale from 1 to 5: **Niet meer maken**, **Viel tegen**, **Prima vo
 
 Stock is tracked in a configurable base unit, such as pieces, bottles, bags, kilograms or liters. Quantities can have up to three decimal places. Unknown quantities are represented by `null`, not zero.
 
-Each product can define a withdrawal step, purchase pack, minimum stock and optional reference price. Products can be withdrawn independently of a meal or linked to today's recipe. Meal-specific usage can be recorded once per product per meal, either as a deduction or as empty stock.
+Each product can define a withdrawal step, optional portion size, purchase pack, minimum stock and optional reference price. The primary display can use stock units, complete portions, package equivalents or comparable weight/volume; all are derived from one stored quantity. Products can be withdrawn independently of a meal or linked to today's recipe. Meal-specific usage can be recorded once per product per meal, either as a deduction or as empty stock.
 
 At or below the minimum stock level, products can be added to the shopping list. Purchasing a product or checking it off the shopping list does not automatically replenish inventory.
 
@@ -78,6 +78,8 @@ Stock quantity, purchase pack size and comparable content are independent:
 | `comparison_size` | Comparable content per stock unit | 1.5 |
 | `comparison_unit` | Unit used for price comparison | liter |
 | `comparison_group` | Identifier for comparable product variants | Cola |
+| `portion_size` | Optional quantity per serving, in stock units | null |
+| `display_mode` | Primary display: stock, packages, portions or comparison | stock |
 
 The stock sensor exposes `unit_price` calculated as:
 
@@ -86,6 +88,8 @@ The stock sensor exposes `unit_price` calculated as:
 For the example above, a sixpack contains 9 liters, so its reference price is €1 per liter. A withdrawal reduces the stock by one bottle; adding one purchase pack increases it by six bottles.
 
 For potatoes measured in kilograms, a step of 0.5 and a package size of 1 allow half-kilogram withdrawals from one-kilogram purchase packs. Set the comparison unit to kg and comparison size to 1.
+
+For a product stored in grams, such as a 600 g bag of pommes duchesse, set `package_size: 600`, `portion_size: 150`, `step: 150`, `comparison_unit: kg` and `comparison_size: 0.001`. A stock of 1,050 g corresponds to seven full portions and 1.75 reference bags. Package equivalents do not track individual opened or differently sized packages. The sensor exposes `package_equivalent`, `comparison_quantity`, `portions_available`, `portions_per_package` and `price_per_portion` as calculated values.
 
 When changing a product's stock unit, existing quantities are not automatically converted. Check the quantity, minimum, step and package size.
 
@@ -124,7 +128,7 @@ All actions are in the `eetplanning` domain. Except for `get_data`, actions acce
 | `finish_meal` | `date` (defaults to today), `recipe_id`, optional `rating`, `portions` (0–100, default 0). Requires a matching meal. |
 | `set_prep_task` | `date`, `recipe_id`, `kind` (thaw_items or pantry_items), `item`, `done` (boolean). Today's unfinished meal only. |
 | `set_stock` | `name` and stock fields from the table above. Omitted fields retain their existing values. |
-| `adjust_stock` | `name`, and one of `delta` (signed stock quantity), `steps` (signed integer) or `packages` (signed integer). Requires known stock and cannot result in negative quantities. Optional `undo_id`. |
+| `adjust_stock` | `name`, and one of `delta` (signed stock quantity), `steps` (signed integer) or `packages` (signed integer) or `portions` (signed integer; requires portion size). Requires known stock and cannot result in negative quantities. Optional `undo_id`. |
 | `record_stock_use` | `date`, `recipe_id`, `name`, `mode` (use or empty), optional `amount` (defaults to product step), optional `undo_id`. Today's unfinished meal only; repeated use of the same product is rejected. |
 | `add_freezer` | `recipe_id`, `portions` (1–100), optional `frozen_on` and `batch_id`. |
 | `consume_freezer` | `batch_id`, optional `portions` (default 1), optional `undo_id`. |
