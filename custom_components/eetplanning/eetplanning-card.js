@@ -1,4 +1,4 @@
-const EETPLANNING_CARD_VERSION = "0.1.18";
+const EETPLANNING_CARD_VERSION = "0.1.19";
 const STOCK_UNITS = ["stuk","fles","blik","pot","zak","pak","rol","doos","verpakking","kg","g","liter","ml"];
 const PACK_UNITS = ["stuk","fles","blik","pot","zak","pak","rol","doos","verpakking","sixpack","multipack","tray","krat","bundel"];
 const COMPARISON_UNITS = ["stuk","kg","liter"];
@@ -47,8 +47,42 @@ const EETPLANNING_CATEGORIES={
   "Diepvries":["snowflake","#5596c6"],"Dranken":["cup-water","#5b9eaa"],
   "Snacks":["cookie-outline","#b88b48"],"Huishouden":["home-outline","#8b7ab8"],
   "Baby":["baby-bottle-outline","#c47fa5"],"Vers":["carrot","#619b72"],
-  "Overig":["dots-horizontal","#8b939c"],"Overige favorieten":["star-outline","#8b939c"]
+  "Overig":["dots-horizontal","#8b939c"],"Overige favorieten":["star-outline","#8b939c"],
+  "Ontbijt & beleg":["bread-slice-outline","#b8839e"],"Pasta & rijst":["pasta","#bc8b38"],
+  "Maaltijdpakketten":["package-variant-closed","#ba765c"],"Soep":["bowl-mix-outline","#ba765c"],
+  "Potgroenten":["food-variant","#68945b"],"Tafelzuur":["food-variant","#68945b"],
+  "Bouillon & kruiden":["shaker-outline","#ba765c"],"Sauzen":["bottle-tonic-outline","#ba765c"],
+  "Afwas":["dishwasher","#67999a"],"Papierwaren":["paper-roll-outline","#b68862"]
 };
+const CATEGORY_RANKS=[
+  ["Ontbijt & beleg","Brood & beleg","Ontbijt"],
+  ["Vers","Groente & fruit","Aardappelen","Koeling","Zuivel","Vlees & vis"],
+  ["Pasta & rijst","Droge voorraad","Pasta","Rijst"],
+  ["Maaltijdpakketten","Maaltijden"],
+  ["Potgroenten","Potten & blikken","Tafelzuur","Soep","Conserven"],
+  ["Bouillon & kruiden","Sauzen & kruiden","Sauzen","Kruiden","Bakproducten"],
+  ["Diepvries"],
+  ["Snacks","Snoep","Koek"],
+  ["Dranken"],
+  ["Afwas","Schoonmaak","Huishouden"],
+  ["Papierwaren","Verzorging","Baby","Huisdieren"],
+  ["Overig","Overige favorieten"]
+];
+const CATEGORY_LABELS={
+  "Maaltijdpakketten":"Maaltijd-\npakketten","Bouillon & kruiden":"Bouillon &\nkruiden",
+  "Ontbijt & beleg":"Ontbijt &\nbeleg","Papierwaren":"Papier-\nwaren",
+  "Droge voorraad":"Droge\nvoorraad","Potten & blikken":"Potten &\nblikken",
+  "Sauzen & kruiden":"Sauzen &\nkruiden","Overige favorieten":"Overige\nfavorieten",
+  "Pasta & rijst":"Pasta &\nrijst"
+};
+function categoryOrder(name) {
+  const key=name.trim().toLocaleLowerCase("nl");
+  for(let i=0;i<CATEGORY_RANKS.length;i++){
+    const index=CATEGORY_RANKS[i].findIndex(x=>x.toLocaleLowerCase("nl")===key);
+    if(index>=0)return i*100+index;
+  }
+  return 1050; // Custom categories after recognized household groups, before Other.
+}
 class EetplanningCard extends HTMLElement {
   constructor() {
     super();
@@ -364,7 +398,7 @@ class EetplanningCard extends HTMLElement {
       if(!groups.has(category)) groups.set(category,[]);
       groups.get(category).push([name,record]);
     }
-    return [...groups].sort(([a],[b])=>a==="Overig"?1:b==="Overig"?-1:a.localeCompare(b,"nl")).map(([category,items])=>[category,items.sort(([a],[b])=>a.localeCompare(b,"nl"))]);
+    return [...groups].sort(([a],[b])=>categoryOrder(a)-categoryOrder(b)||a.localeCompare(b,"nl")).map(([category,items])=>[category,items.sort(([a],[b])=>a.localeCompare(b,"nl"))]);
   }
   categoryMeta(name) {
     if(EETPLANNING_CATEGORIES[name]) return EETPLANNING_CATEGORIES[name];
@@ -389,7 +423,8 @@ class EetplanningCard extends HTMLElement {
       const [icon,color]=this.categoryMeta(name);
       const b=this.button("",()=>{this.stockCategory=name;this.render();},false,"category-tile"+(name===this.stockCategory?" current":""));
       b.style.setProperty("--cat",color);b.setAttribute("aria-pressed",String(name===this.stockCategory));
-      b.append(this.icon(icon),this.node("span",name));row.append(b);
+      b.setAttribute("aria-label",name);b.title=name;
+      b.append(this.icon(icon),this.node("span",CATEGORY_LABELS[name]||name));row.append(b);
     }
     const toolbar=this.node("div",undefined,"category-toolbar");
     toolbar.append(row);
@@ -801,7 +836,14 @@ class EetplanningCard extends HTMLElement {
       .popup-body > .small{min-height:18px;line-height:18px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
       .popup-status{height:0;line-height:16px;font-size:12px;overflow:auto;white-space:nowrap;scrollbar-width:none}
       .popup-status:not(:empty){height:16px}
-      .popup-results{flex:1 1 0;min-height:0;overflow:auto;overflow-anchor:none;overscroll-behavior:contain;scrollbar-gutter:stable;padding:0 2px 6px}
+      .popup-results{flex:1 1 0;min-height:0;overflow:auto;overflow-anchor:none;overscroll-behavior:contain;scrollbar-gutter:stable;padding:0 5px 6px 0}
+      .popup-results,.category-row{scrollbar-width:thin;scrollbar-color:var(--divider-color) transparent}
+      .popup-results::-webkit-scrollbar{width:5px;height:5px}
+      .category-row::-webkit-scrollbar{height:4px;width:4px}
+      .popup-results::-webkit-scrollbar-track,.category-row::-webkit-scrollbar-track{background:transparent}
+      .popup-results::-webkit-scrollbar-thumb,.category-row::-webkit-scrollbar-thumb{background:var(--divider-color);border-radius:8px}
+      .popup-results::-webkit-scrollbar-thumb:hover,.category-row::-webkit-scrollbar-thumb:hover{background:var(--secondary-text-color)}
+      @supports selector(::-webkit-scrollbar){.popup-results,.category-row{scrollbar-width:auto;scrollbar-color:auto}}
       .popup-results > .shopping-group:first-child{margin-top:4px}
       @media(max-height:440px){.popup-body{overflow:auto;display:block}.popup-results{overflow:visible}.popup-body > .small{white-space:normal}}
       .popup-footer{border-top:1px solid var(--divider-color)}
@@ -821,14 +863,15 @@ class EetplanningCard extends HTMLElement {
       .stock-price-value{text-align:right;font-size:15px;font-variant-numeric:tabular-nums}
       @media(max-width:390px){.stock-edit-grid{grid-template-columns:1fr}}
       .card-version{font-size:10px;color:var(--secondary-text-color);white-space:nowrap;opacity:.8}
-      .category-toolbar{display:flex;align-items:flex-start;gap:6px;min-width:0;height:70px}
+      .category-toolbar{display:flex;align-items:flex-start;gap:6px;min-width:0;height:78px}
       .category-toolbar .category-row{flex:1;min-width:0}
       .category-toolbar .mode-toggle{margin-inline-start:auto;flex-shrink:0;border-color:var(--divider-color)}
-      .category-row{display:flex;gap:6px;height:70px;min-height:70px;box-sizing:border-box;overflow-x:auto;overflow-y:hidden;padding:1px 1px 4px;margin:0;scrollbar-width:thin}
+      .category-row{display:flex;gap:6px;height:78px;min-height:78px;box-sizing:border-box;overflow-x:auto;overflow-y:hidden;padding:1px 1px 8px;margin:0;overscroll-behavior-x:contain}
       .category-tile{width:64px;height:64px;flex:0 0 64px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;padding:4px;background:var(--secondary-background-color);background:color-mix(in srgb,var(--cat) 16%,var(--card-background-color));border:2px solid transparent}
       .category-tile.current{border-color:var(--cat);background:color-mix(in srgb,var(--cat) 27%,var(--card-background-color))}
-      .category-tile ha-icon{color:var(--cat);--mdc-icon-size:22px}
-      .category-tile span{font-size:10px;font-weight:600;line-height:1.15;overflow-wrap:anywhere}
+      .category-tile ha-icon{color:var(--cat);--mdc-icon-size:22px;flex-shrink:0}
+      .category-tile span{font-size:10px;font-weight:600;line-height:12px;white-space:pre-line;overflow-wrap:normal;word-break:normal;max-width:100%;text-align:center;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+      .category-tile{gap:3px;padding:3px}
       .product-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(112px,100%),1fr));gap:6px;margin:4px 0;align-items:start}
       .product-grid.manage-grid{grid-template-columns:repeat(auto-fill,minmax(min(154px,100%),1fr))}
       .product-tile{box-sizing:border-box;border:1px solid var(--divider-color);border-top:3px solid var(--cat);background:var(--secondary-background-color);background:color-mix(in srgb,var(--cat) 8%,var(--card-background-color));border-radius:12px;padding:10px;display:flex;flex-direction:column;gap:5px;min-width:0}
