@@ -1,12 +1,12 @@
 # Eetplanning for Home Assistant
 
-Early development version 0.1.5. Local recipes, ratings, date-based meal planning and freezer batches with a compact Lovelace card. No cloud API or personal data in this repository.
+Early development version 0.1.6. Local recipes, ratings, date-based meal planning and freezer batches with a compact Lovelace card. No cloud API or personal data in this repository.
 
 ## Installation (development preview)
 
 1. Back up Home Assistant. In HACS add this repository as a custom repository, category **Integration**; download the default branch. Alternatively copy the `custom_components/eetplanning` folder into your HA configuration.
 2. Restart HA at a convenient time. Settings > Devices & services > Add integration > Eetplanning.
-3. In Settings > Dashboards > Resources (advanced mode), add `/eetplanning/eetplanning-card.js?v=0.1.5` as JavaScript module.
+3. In Settings > Dashboards > Resources (advanced mode), add `/eetplanning/eetplanning-card.js?v=0.1.6` as JavaScript module.
 4. Add a manual card to an existing dashboard:
 
 ```yaml
@@ -61,3 +61,7 @@ Today includes a direct link to take items from stock independently of a meal. P
 ### Rating scale
 
 The card labels all five rating choices and displays the saved label in Today and Week: 1 Niet meer maken; 2 Viel tegen; 3 Prima voor de afwisseling; 4 Zeker vaker eten; 5 Absolute favoriet. Selecting the chosen option again clears the optional rating before saving. Existing numeric ratings need no migration.
+
+### Popup layout
+
+The Today stock shortcut and the Shopping stock manager open the same native modal. It supports all stock or today's linked products, with counts, adjustments, corrections and replenishment shortcuts. Adding shopping items opens a separate modal with the same category and product grid layout. Square category buttons are horizontally scrollable, with icons, text and category accent colors; product tiles reuse their category color. No Browser Mod dependency. Popup layout must be verified on Wall Display XL.
