@@ -192,7 +192,7 @@ class ModelTests(unittest.TestCase):
                          "Other": {"quantity": 3, "unit": "bakje", "comparison_group": "Eiersalade"},
                          "Nutrilon 1": {"quantity": 1, "minimum": 1, "unit": "doos"}},
                "preferences": {"receipt_product_reference": {"Ei": {"name": "Eiersalade", "price": 3.19}, "Fresh": {"name": "Broccoli", "size": "1 stuk"}, "Skip": {"name": "X"}, "Ambiguous": {"name": "Other"}},
-                               "receipt_exclusions": ["Skip"], "receipt_unresolved": {"Ambiguous": "check"}, "stock_policy": {"method": "Nutrilon 1 altijd minimaal 1 reservedoos"}}}
+                               "receipt_exclusions": ["Skip"], "receipt_unresolved": {"Ambiguous": "check"}, "stock_policy": {"method": "Nutrilon 1 altijd minimaal 1 reservedoos, niet automatisch verlagen."}}}
         data = model.migrate(old)
         self.assertEqual(model.migrate(data), data)
         self.assertEqual(data["preferences"], old["preferences"])
@@ -223,6 +223,23 @@ class ModelTests(unittest.TestCase):
         data = model.change(data, "add_product_to_stock", {"product_id": "c", "stock_name": "Salad"}, self.today)
         self.assertEqual(data["stock"]["Salad"]["quantity"], 2)
         self.assertIsNone(data["products"]["c"]["stock_quantity_per_package"])
+
+    def test_explicit_rename_updates_links_without_merging(self):
+        data = model.change(self.data, "set_stock", {"name": "Brand salad", "quantity": 2, "unit": "bakje", "brand": "Brand"}, self.today)
+        data = model.change(data, "upsert_recipe", {"recipe_id": "demo", "stock_items": ["Brand salad"]}, self.today)
+        data = model.change(data, "set_stock", {"name": "Brand salad", "new_name": "Salad"}, self.today)
+        self.assertNotIn("Brand salad", data["stock"])
+        self.assertEqual(data["stock"]["Salad"]["quantity"], 2)
+        self.assertEqual(data["recipes"]["demo"]["stock_items"], ["Salad"])
+        product_id = next(iter(data["products"]))
+        self.assertEqual(data["products"][product_id]["stock_name"], "Salad")
+        data = model.change(data, "set_stock", {"name": "Salad", "brand": "Other"}, self.today)
+        self.assertEqual(data["products"][product_id]["brand"], "Other")
+        data = model.change(data, "set_stock", {"name": "Another", "quantity": 3}, self.today)
+        with self.assertRaises(ValueError):
+            model.change(data, "set_stock", {"name": "Salad", "new_name": "Another"}, self.today)
+        data = model.change(data, "set_stock", {"name": "Salad", "unit": "g"}, self.today)
+        self.assertIsNone(data["products"][product_id]["stock_quantity_per_package"])
 
 
 if __name__ == "__main__":

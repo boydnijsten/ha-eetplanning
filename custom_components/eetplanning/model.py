@@ -170,8 +170,8 @@ def migrate(current):
         if isinstance(raw, dict) and any(raw.get(k) is not None and raw.get(k) != "" for k in PRODUCT_METADATA):
             products.setdefault(product_key("legacy", name), legacy_product(data, name))
     refs = prefs.get("receipt_product_reference", {})
-    excluded = prefs.get("receipt_exclusions", [])
-    unresolved = prefs.get("receipt_unresolved", {})
+    excluded = prefs.get("receipt_exclusions", []) or []
+    unresolved = prefs.get("receipt_unresolved", {}) or {}
     if isinstance(refs, dict):
         for alias, ref in refs.items():
             if not isinstance(alias, str) or not alias.strip() or alias in excluded or alias in unresolved:
@@ -204,11 +204,18 @@ def migrate(current):
                     product["product_url"] = recipe_url(ref["url"])
                 except (ValueError, TypeError):
                     pass
-    # This is an explicit household policy already stored in the user's preferences.
+    # Only migrate explicit fixed-minimum agreements. Never infer a new threshold.
     policy = prefs.get("stock_policy", {})
-    if isinstance(policy, dict) and "Nutrilon 1 altijd minimaal 1 reservedoos" in str(policy.get("method", "")):
-        if isinstance(stock.get("Nutrilon 1"), dict):
-            stock["Nutrilon 1"].setdefault("minimum_locked", True)
+    if isinstance(policy, dict):
+        locked = policy.get("minimum_locked", [])
+        method = str(policy.get("method", ""))
+        for name, record in stock.items():
+            explicit = isinstance(locked, list) and name in locked
+            # Legacy Dutch policy: "<exact stock name> altijd minimaal ..., niet automatisch verlagen."
+            clause = next((part for part in method.split(";") if
+                           (name + " altijd minimaal ") in part and "niet automatisch verlagen" in part), "")
+            if isinstance(record, dict) and (explicit or clause):
+                record.setdefault("minimum_locked", True)
     data["product_schema"] = 1
     return data
 
@@ -299,9 +306,46 @@ def add_product_to_stock(data, p):
                     record[field] = product[field]
         data.setdefault("stock", {})[name] = record
     conversion = p.get("stock_quantity_per_package")
-    if conversion is None and stock_record(data, name)["unit"] == product.get("unit"):
+    if "stock_quantity_per_package" not in p and product.get("stock_name") == name:
+        conversion = product.get("stock_quantity_per_package")
+    elif "stock_quantity_per_package" not in p and stock_record(data, name)["unit"] == product.get("unit"):
         conversion = product.get("package_size")
     update_product(data, {"product_id": key, "stock_name": name, "stock_quantity_per_package": conversion})
+
+
+def rename_stock(data, name, new_name):
+    new_name = string(new_name, 100)
+    if new_name == name:
+        return
+    if any(n != name and n.casefold() == new_name.casefold() for n in stock_names(data)):
+        raise ValueError("Stock article already exists; merging is not supported")
+    stock = data.setdefault("stock", {})
+    if name not in stock:
+        raise ValueError("Unknown stock article")
+    stock[new_name] = stock.pop(name)
+    for product in data.get("products", {}).values():
+        if product.get("stock_name") == name:
+            product["stock_name"] = new_name
+    # Keep a stable legacy product ID if it has already been migrated.
+    def replace_in_list(owner, key):
+        if isinstance(owner.get(key), list):
+            owner[key] = list(dict.fromkeys(new_name if x == name else x for x in owner[key]))
+    prefs = data.get("preferences", {})
+    for key in ("standard_pantry", "shopping_favorites"):
+        replace_in_list(prefs, key)
+    for recipe in data.get("recipes", {}).values():
+        replace_in_list(recipe, "stock_items")
+    for entry in data.get("plan", {}).values():
+        for key in ("pantry_items", "pantry_items_done"):
+            replace_in_list(entry, key)
+        used = entry.get("stock_used", {})
+        if name in used:
+            if new_name in used:
+                raise ValueError("Both articles are referenced by this meal; cannot rename")
+            used[new_name] = used.pop(name)
+    for action in data.get("undo_log", {}).values():
+        if action.get("type") != "freezer" and action.get("key") == name:
+            action["key"] = new_name
 
 
 def sync_legacy_product(data, name, p):
@@ -310,6 +354,10 @@ def sync_legacy_product(data, name, p):
         return
     products = data.setdefault("products", {})
     key = product_key("legacy", name)
+    # A renamed article retains the stable ID of its migrated product.
+    linked_legacy = [k for k, v in products.items() if k.startswith("legacy-") and v.get("stock_name") == name]
+    if key not in products and len(linked_legacy) == 1:
+        key = linked_legacy[0]
     r = stock_record(data, name)
     if key in products:
         if products[key].get("stock_name") != name:
@@ -482,6 +530,7 @@ def change(current, operation, p, today):
     elif operation == "set_stock":
         name = string(p["name"], 100)
         record = stock_record(data, name)
+        old_unit = record["unit"]
         if "unit" in p:
             record["unit"] = string(p["unit"], 32)
         if "minimum" in p:
@@ -544,6 +593,13 @@ def change(current, operation, p, today):
                 raise ValueError("Enter an actual quantity instead of a status")
         data.setdefault("stock", {})[name] = record
         sync_legacy_product(data, name, p)
+        if record["unit"] != old_unit:
+            # Previously confirmed conversion is expressed in the old stock unit.
+            for product in data.get("products", {}).values():
+                if product.get("stock_name") == name:
+                    product["stock_quantity_per_package"] = None
+        if "new_name" in p:
+            rename_stock(data, name, p["new_name"])
     elif operation == "adjust_stock":
         name = string(p["name"], 100)
         record = stock_record(data, name)

@@ -68,7 +68,7 @@ The product library stores specific items independently of stock. Multiple produ
 
 Each product has a stable `product_id`, `name`, nullable `stock_name`, optional `stock_quantity_per_package`, category, brand, product text, reference URL, EAN, product unit, package size and price, comparison unit and size, comparison group, and `receipt_aliases` (list of strings). Receipt aliases are reference data only. Optional `receipt_size_text` and `receipt_reference_price` preserve receipt reference information separately from normal prices. External clients interpret ambiguous receipts and recommend products; the user decides.
 
-On first upgrade, legacy stock metadata is copied into specific product records, exact-name receipt references are linked and other receipt references become unlinked products. Exclusions and unresolved entries are retained in preferences. Existing stock keys and quantities are not merged or renamed. Legacy stock metadata remains available for compatibility; product library records are the source for specific product information. The stock article retains reference pack and display settings for inventory use.
+On first upgrade, legacy stock metadata is copied into specific product records, exact-name receipt references are linked and other receipt references become unlinked products. Exclusions and unresolved entries are retained in preferences. Existing stock keys and quantities are not merged or renamed during migration. The user can explicitly rename an article without merging it with another; linked products, recipe references and preparation tasks follow the new name. Existing shopping-list entries and original receipt references remain unchanged. Legacy stock metadata remains available for compatibility; product library records are the source for specific product information. The stock article retains reference pack and display settings for inventory use.
 
 ### Purchase packs and price comparison
 
@@ -106,7 +106,7 @@ For potatoes measured in kilograms, a step of 0.5 and a package size of 1 allow 
 
 For a product stored in grams, such as a 600 g bag of pommes duchesse, set `package_size: 600`, `portion_size: 150`, `step: 150`, `comparison_unit: kg` and `comparison_size: 0.001`. A stock of 1,050 g corresponds to seven full portions and 1.75 reference bags. Package equivalents do not track individual opened or differently sized packages. The sensor exposes `package_equivalent`, `comparison_quantity`, `portions_available`, `portions_per_package` and `price_per_portion` as calculated values.
 
-When changing a product's stock unit, existing quantities are not automatically converted. Check the quantity, minimum, step and package size.
+When changing a stock unit, existing quantities are not automatically converted. Check the quantity, minimum, target, step, portion and reference package size. Explicit product-to-stock conversion factors are cleared and must be reconfirmed.
 
 The frontend provides standard unit choices. API clients should supply consistent units and conversion factors explicitly. Comparable products can share a comparison group; external clients can use reference prices to evaluate different package sizes. Optional product descriptions, brand, reference URLs and EAN/GTIN identifiers help external clients identify products and compare offers. Product links are stored as references; the integration does not fetch product pages or automatically populate metadata. Automated offer discovery is not part of this integration.
 
@@ -142,7 +142,7 @@ All actions are in the `eetplanning` domain. Except for `get_data`, actions acce
 | `set_plan` | `entries`: up to 31 objects with `date` (YYYY-MM-DD) and `recipe_id` or `label`. Recipe entries may include `thaw_items` and `pantry_items`. Only supplied dates are updated; completed dates cannot be changed. |
 | `finish_meal` | `date` (defaults to today), `recipe_id`, optional `rating`, `portions` (0–100, default 0). Requires a matching meal. |
 | `set_prep_task` | `date`, `recipe_id`, `kind` (thaw_items or pantry_items), `item`, `done` (boolean). Today's unfinished meal only. |
-| `set_stock` | `name` and stock fields from the table above. Omitted fields retain their existing values. Use product actions for specific product metadata. |
+| `set_stock` | `name`, optional `new_name` (rename without merging), and stock fields from the table above. Omitted fields retain their existing values. Use product actions for specific product metadata. |
 | `upsert_product` | `product_id`, `name` for new entries; optional product fields and `receipt_aliases`, `stock_name` (existing article or null), `stock_quantity_per_package`. No inventory changes. |
 | `add_product_to_stock` | `product_id`, `stock_name`, optional `unit`, optional `stock_quantity_per_package`. Links to an existing article or creates one with unknown quantity. |
 | `adjust_stock` | `name`, and one of `delta` (signed stock quantity), `steps` (signed integer) or `packages` (signed integer) or `portions` (signed integer; requires portion size). Requires known stock and cannot result in negative quantities. Optional `undo_id`. |

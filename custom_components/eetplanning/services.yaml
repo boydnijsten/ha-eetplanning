@@ -59,7 +59,7 @@ set_prep_task:
         object:
 set_stock:
   name: Set pantry quantity
-  description: "Payload: name, quantity (number 0–1000000 or null if unknown; up to three decimal places, optional for metadata-only changes), optional unit, minimum, target_quantity (number or null), minimum_locked (boolean policy flag), category, step, package_size, package_unit, package_price (EUR or null), comparison_size, comparison_unit, comparison_group, portion_size (optional positive quantity or null), display_mode (stock, packages, portions, comparison), brand, product_text, product_url (HTTP(S)), ean (8, 12, 13 or 14 digits as string). Optional product metadata can be cleared with null. Quantities allow three decimal places. Absolute counted quantity."
+  description: "Payload: name, optional new_name (rename without merging), quantity (number 0–1000000 or null if unknown; up to three decimal places, optional for metadata-only changes), optional unit, minimum, target_quantity (number or null), minimum_locked (boolean policy flag), category, step, package_size, package_unit, package_price (EUR or null), comparison_size, comparison_unit, comparison_group, portion_size (optional positive quantity or null), display_mode (stock, packages, portions, comparison), brand, product_text, product_url (HTTP(S)), ean (8, 12, 13 or 14 digits as string). Optional product metadata can be cleared with null. Quantities allow three decimal places. Absolute counted quantity."
   fields:
     payload:
       required: true

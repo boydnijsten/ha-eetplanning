@@ -248,7 +248,7 @@ class EetplanningCard extends HTMLElement {
     const unit=record.unit||"verpakking";
     const physical=PHYSICAL_UNITS[unit];
     const kind=physical?(physical[0]==="kg"?"weight":"volume"):["kg","liter"].includes(record.comparison_unit)?"content":"count";
-    this.stockEditor={name,quantity:record.quantity??"",unit,originalUnit:unit,minimum:record.minimum??1,category:record.category||"Overig",
+    this.stockEditor={name,new_name:name,quantity:record.quantity??"",unit,originalUnit:unit,minimum:record.minimum??1,category:record.category||"Overig",
       step:record.step??1,package_size:record.package_size??1,package_unit:record.package_unit||"verpakking",package_price:record.package_price??"",
       comparison_size:record.comparison_size??physical?.[1]??1,comparison_unit:record.comparison_unit||physical?.[0]||"stuk",comparison_group:record.comparison_group||name,portion_size:record.portion_size??"",display_mode:record.display_mode||"stock",kind,target_quantity:record.target_quantity??"",minimum_locked:record.minimum_locked===true};
     this.error="";this.render();
@@ -286,7 +286,8 @@ class EetplanningCard extends HTMLElement {
        (e.portion_size!==""&&!valid(e.portion_size,0.001))||(e.target_quantity!==""&&!valid(e.target_quantity))||![e.unit,e.category,e.package_unit,e.comparison_unit,e.comparison_group].every(v=>String(v).trim())){
       this.error="Controleer de aantallen, stapgrootte en eenheden";this.render();return;
     }
-    const ok=await this.call("set_stock",{name:e.name,quantity:e.quantity===""?null:Number(e.quantity),unit:e.unit,minimum:Number(e.minimum),category:e.category,
+    if(!e.new_name.trim()){this.error="Vul een voorraadartikelnaam in";this.render();return;}
+    const ok=await this.call("set_stock",{name:e.name,new_name:e.new_name.trim(),quantity:e.quantity===""?null:Number(e.quantity),unit:e.unit,minimum:Number(e.minimum),category:e.category,
       step:Number(e.step),package_size:Number(e.package_size),package_unit:e.package_unit,
       comparison_size:Number(e.comparison_size),comparison_unit:e.comparison_unit,comparison_group:e.comparison_group,
       portion_size:e.portion_size===""?null:Number(e.portion_size),display_mode:e.display_mode,
@@ -341,6 +342,7 @@ class EetplanningCard extends HTMLElement {
     };
     const number={type:"number"};
     const stock=section("1. Voorraad","Hoeveel heb je en hoeveel pak je per keer?");
+    field(stock,"Naam voorraadartikel","new_name",{wide:true,maxLength:100,help:"Hernoemen verandert geen voorraadhoeveelheid; samenvoegen is niet mogelijk."});
     field(stock,"Producttype","kind",{choices:Object.keys(STOCK_KIND),labels:STOCK_KIND,wide:true});
     const allowed=e.kind==="weight"?["g","kg"]:e.kind==="volume"?["ml","liter"]:COUNT_UNITS;
     field(stock,"Voorraadeenheid","unit",{choices:allowed});
@@ -359,7 +361,7 @@ class EetplanningCard extends HTMLElement {
       ...Object.values(this._state?.attributes?.stock||{}).map(x=>x.category).filter(Boolean)]);
     for(const category of categories){const opt=this.node("option");opt.value=category;options.append(opt);}
     stock.append(options);
-    if(e.unit!==e.originalUnit) card.append(this.node("div","Eenheid gewijzigd: controleer zelf de voorraad, stap, minimum en verpakkingsinhoud. Er wordt niets automatisch omgerekend.","small warn"));
+    if(e.unit!==e.originalUnit) card.append(this.node("div","Eenheid gewijzigd: controleer voorraad, stap, minimum, doel, portie en verpakking. Omrekeningen van gekoppelde producten worden gewist en moeten opnieuw worden bevestigd.","small warn"));
     const pack=section("2. Referentieverpakking","Voor de voorraadweergave en handmatig aanvullen. Specifieke producten staan in de bibliotheek.");
     field(pack,"Verpakkingstype","package_unit",{choices:PACK_UNITS});
     field(pack,stockPackageLabel(e),"package_size",{...number,min:0.001});
@@ -557,7 +559,7 @@ class EetplanningCard extends HTMLElement {
     const label=this.node("div",undefined,"stock-manage-label");
     const product=this.node("div",name,"stock-manage-name");product.title=name;
     const display=stockDisplay(record);
-    const detail=this.node("div",display.detail||record.unit+" · stap "+fmt(step)+" · min. "+fmt(record.minimum),"small");
+    const detail=this.node("div",[display.detail||record.unit,"min. "+fmt(record.minimum)+(record.minimum_locked?" (vast)":"")].join(" · "),"small");
     detail.title=detail.textContent;
     label.append(product,detail);
     const amount=this.node("div",undefined,"stock-manage-amount");
@@ -573,7 +575,7 @@ class EetplanningCard extends HTMLElement {
     controls.append(minus,plus,settings);main.append(label,amount,controls);
     const extra=this.node("div",undefined,"stock-manage-extra");
     const price=record.target_quantity==null?"":"Doel "+fmt(record.target_quantity)+" "+record.unit;
-    const status=[q==null?"Nog tellen":q<=record.minimum?"Aanvullen":"",record.minimum_locked?"Vast min. "+fmt(record.minimum):""].filter(Boolean).join(" · ");
+    const status=q==null?"Nog tellen":q<=record.minimum?"Aanvullen":"";
     extra.append(this.node("span",[status,price].filter(Boolean).join(" · "),"small spacer"));
     if(pack!==step) {
       const addPack=this.button("+1 "+(record.package_unit||"verpakking"),()=>this.call("adjust_stock",{name,packages:1}),q==null||q+pack>1000000,"back");
