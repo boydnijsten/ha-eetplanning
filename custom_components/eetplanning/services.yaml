@@ -11,7 +11,7 @@ upsert_recipe:
         object:
 set_plan:
   name: Set meal plan
-  description: "Payload: entries list of objects with date and recipe_id, or date and label for eating elsewhere. Completed dates cannot be changed."
+  description: "Payload: entries list of objects with date and recipe_id, or date and label for eating elsewhere. Optional thaw_items and pantry_items lists per recipe day. Completed dates cannot be changed."
   fields:
     payload:
       required: true
@@ -44,6 +44,22 @@ consume_freezer:
 set_preferences:
   name: Set preferences
   description: "Payload: preferences object; merges top-level keys."
+  fields:
+    payload:
+      required: true
+      selector:
+        object:
+set_prep_task:
+  name: Check preparation task
+  description: "Payload: date, recipe_id, kind (thaw_items or pantry_items), item, done (boolean)."
+  fields:
+    payload:
+      required: true
+      selector:
+        object:
+set_stock:
+  name: Set pantry status
+  description: "Payload: name, status (unknown, stocked, low, out). Does not automatically modify the shopping list."
   fields:
     payload:
       required: true

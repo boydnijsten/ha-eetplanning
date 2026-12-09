@@ -101,10 +101,21 @@ def change(current, operation, p, today):
                 raise ValueError("Duplicate or completed date")
             seen.add(d)
             rid = e.get("recipe_id")
+            previous = data["plan"].get(d, {})
             if rid is not None:
                 if rid not in data["recipes"]:
                     raise ValueError("Unknown recipe")
-                data["plan"][d] = {"recipe_id": rid, "label": None}
+                entry = {"recipe_id": rid, "label": None}
+                same_recipe = previous.get("recipe_id") == rid
+                for field in ("thaw_items", "pantry_items"):
+                    raw = e.get(field, previous.get(field, []) if same_recipe else [])
+                    if not isinstance(raw, list) or len(raw) > 20:
+                        raise ValueError(f"{field} must be a list of up to 20 strings")
+                    items = list(dict.fromkeys(string(x, 200) for x in raw))
+                    entry[field] = items
+                    completed = previous.get(field + "_done", []) if same_recipe else []
+                    entry[field + "_done"] = [x for x in completed if x in items]
+                data["plan"][d] = entry
             else:
                 data["plan"][d] = {"recipe_id": None, "label": string(e["label"])}
     elif operation == "finish_meal":
@@ -142,6 +153,29 @@ def change(current, operation, p, today):
         item["portions"] -= integer(p.get("portions", 1), 1, item["portions"])
         if item["portions"] == 0:
             del data["freezer"][key]
+    elif operation == "set_prep_task":
+        d = day(p.get("date", today))
+        if d != today or d in data["history"]:
+            raise ValueError("Only today's unfinished meal can be updated")
+        entry = data["plan"].get(d)
+        field = p["kind"]
+        if field not in ("thaw_items", "pantry_items") or not entry or not entry.get("recipe_id"):
+            raise ValueError("No matching preparation task")
+        if entry["recipe_id"] != p.get("recipe_id") or p["item"] not in entry.get(field, []):
+            raise ValueError("Plan changed; refresh")
+        if type(p["done"]) is not bool:
+            raise ValueError("done must be a boolean")
+        completed = entry.setdefault(field + "_done", [])
+        if p["done"] and p["item"] not in completed:
+            completed.append(p["item"])
+        elif not p["done"] and p["item"] in completed:
+            completed.remove(p["item"])
+    elif operation == "set_stock":
+        name = string(p["name"], 100)
+        status = p["status"]
+        if status not in ("unknown", "stocked", "low", "out"):
+            raise ValueError("Invalid stock status")
+        data.setdefault("stock", {})[name] = status
     elif operation == "set_preferences":
         if not isinstance(p["preferences"], dict):
             raise ValueError("Preferences must be an object")
@@ -164,6 +198,8 @@ def snapshot(data, today, after_dinner=False):
         return {"date": when, "name": r.get("name") or entry["label"], "recipe_id": rid,
                 "rating": r.get("rating"), "ingredients": r.get("ingredients", []),
                 "recipe_url": r.get("recipe_url"), "requires_registration": rid is not None,
+                "prep": [{"kind": field, "item": item, "done": item in entry.get(field + "_done", [])}
+                         for field in ("thaw_items", "pantry_items") for item in entry.get(field, [])],
                 "done": when in data["history"]}
 
     freezer = [
@@ -172,7 +208,11 @@ def snapshot(data, today, after_dinner=False):
     ]
     freezer.sort(key=lambda x: (x["quality_date"], x["frozen_on"], x["batch_id"]))
     limit = (d + timedelta(days=14)).isoformat()
-    return {"today": planned(today), "tomorrow": planned((d + timedelta(days=1)).isoformat()),
+    preferences = data.get("preferences", {})
+    stock = {name: "unknown" for name in preferences.get("standard_pantry", []) if isinstance(name, str)}
+    stock.update(data.get("stock", {}))
+    favorites = list(dict.fromkeys([*stock, *[x for x in preferences.get("shopping_favorites", []) if isinstance(x, str)]]))
+    return {"stock": stock, "shopping_favorites": favorites, "today": planned(today), "tomorrow": planned((d + timedelta(days=1)).isoformat()),
             "week": [planned((monday + timedelta(days=i)).isoformat()) for i in range(7)],
             "freezer": freezer, "expiring": [x for x in freezer if x["quality_date"] <= limit],
             "after_dinner": after_dinner}

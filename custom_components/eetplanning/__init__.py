@@ -7,7 +7,7 @@ from homeassistant.exceptions import HomeAssistantError
 from .const import DOMAIN, CARD_URL
 from .storage import Database
 
-OPS = ("upsert_recipe", "set_plan", "finish_meal", "add_freezer", "consume_freezer", "set_preferences")
+OPS = ("upsert_recipe", "set_plan", "finish_meal", "add_freezer", "consume_freezer", "set_preferences", "set_prep_task", "set_stock")
 
 
 async def async_setup(hass, config):

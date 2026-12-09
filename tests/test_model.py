@@ -58,6 +58,23 @@ class ModelTests(unittest.TestCase):
         data = model.change(data, "upsert_recipe", {"recipe_id": "demo", "recipe_url": None}, self.today)
         self.assertIsNone(model.snapshot(data, self.today)["today"]["recipe_url"])
 
+    def test_prep_tasks_and_stock(self):
+        plan = {"date": self.today, "recipe_id": "demo", "thaw_items": ["Chicken"], "pantry_items": ["Rice"]}
+        data = model.change(self.data, "set_plan", {"entries": [plan]}, self.today)
+        payload = {"date": self.today, "recipe_id": "demo", "kind": "pantry_items", "item": "Rice", "done": True}
+        data = model.change(data, "set_prep_task", payload, self.today)
+        data = model.change(data, "set_plan", {"entries": [plan]}, self.today)
+        tasks = model.snapshot(data, self.today)["today"]["prep"]
+        self.assertEqual([x["done"] for x in tasks], [False, True])
+        data = model.change(data, "set_prep_task", {**payload, "done": False}, self.today)
+        self.assertFalse(model.snapshot(data, self.today)["today"]["prep"][1]["done"])
+        data = model.change(data, "set_stock", {"name": "Rice", "status": "low"}, self.today)
+        self.assertEqual(model.snapshot(data, self.today)["stock"]["Rice"], "low")
+        with self.assertRaises(ValueError):
+            model.change(data, "set_stock", {"name": "Rice", "status": "bad"}, self.today)
+        data = model.change(data, "set_plan", {"entries": [{"date": self.today, "label": "Elsewhere"}]}, self.today)
+        self.assertEqual(model.snapshot(data, self.today)["today"]["prep"], [])
+
 
 if __name__ == "__main__":
     unittest.main()

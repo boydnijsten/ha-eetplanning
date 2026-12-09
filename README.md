@@ -1,20 +1,21 @@
 # Eetplanning for Home Assistant
 
-Early development version 0.1.1. Local recipes, ratings, date-based meal planning and freezer batches with a compact Lovelace card. No cloud API or personal data in this repository.
+Early development version 0.1.2. Local recipes, ratings, date-based meal planning and freezer batches with a compact Lovelace card. No cloud API or personal data in this repository.
 
 ## Installation (development preview)
 
 1. Back up Home Assistant. In HACS add this repository as a custom repository, category **Integration**; download the default branch. Alternatively copy the `custom_components/eetplanning` folder into your HA configuration.
 2. Restart HA at a convenient time. Settings > Devices & services > Add integration > Eetplanning.
-3. In Settings > Dashboards > Resources (advanced mode), add `/eetplanning/eetplanning-card.js?v=0.1.1` as JavaScript module.
+3. In Settings > Dashboards > Resources (advanced mode), add `/eetplanning/eetplanning-card.js?v=0.1.2` as JavaScript module.
 4. Add a manual card to an existing dashboard:
 
 ```yaml
 type: custom:eetplanning-card
 entity: sensor.eetplanning_vandaag
+shopping_entity: todo.eetplanning_boodschappen
 ```
 
-If HA assigns a different entity ID, use the actual ID. The card highlights the registration button from 18:30 HA local time, but the form opens only on request and can always be cancelled. Meals without a linked recipe (eating elsewhere or provisional labels) have no registration button. Optional recipe links open in a new browser context. Existing ratings are not requested again. Registering a meal twice is rejected. The freezer tab removes one portion per tap.
+If HA assigns a different entity ID, use the actual ID. The card highlights the registration button from 18:30 HA local time, but the form opens only on request and can always be cancelled. Meals without a linked recipe (eating elsewhere or provisional labels) have no registration button. Optional recipe links open in a new browser context. Existing ratings are not requested again. Registering a meal twice is rejected. The small freezer link under Today opens the freezer view. The Shopping tab uses a configured HA to-do list; create it first if needed. Item descriptions group the list by day and recipe. Favorites are the standard_pantry and optional shopping_favorites preferences. Stock starts unknown and is explicitly set to stocked, low, or out; low/out items can be added to the shopping list with a tap. Checking off a purchased item does not automatically change stock. No automatic meal-plan shopping synchronization yet.
 
 ## Actions
 
@@ -33,12 +34,15 @@ data:
     recipe_url: https://example.com/recipe
 ```
 
-`set_plan`: payload.entries is a list of date (YYYY-MM-DD) and recipe_id, or date and label for a meal elsewhere. Only specified dates are updated. Completed dates cannot be changed.
+`set_plan`: payload.entries is a list of date (YYYY-MM-DD) and recipe_id, or date and label for a meal elsewhere. Optional thaw_items and pantry_items are lists of preparation tasks on recipe days. Only specified dates are updated. Tasks appear on Today and are shared between devices; they can be checked or unchecked. No automatic stock deduction or mobile notification. Completed dates cannot be changed.
 
 `finish_meal`: payload.date, recipe_id (required; meals without a linked recipe are not registered), optional rating, portions (default zero). Requires a matching plan entry.
 `add_freezer`: payload.recipe_id, portions, optional frozen_on, batch_id.
 `consume_freezer`: payload.batch_id, portions (default one).
 `set_preferences`: payload.preferences, a mapping merged at top level.
+
+`set_prep_task`: payload.date, recipe_id, kind (thaw_items or pantry_items), item, done (boolean).
+`set_stock`: payload.name, status (unknown, stocked, low, out).
 
 Quality dates are three calendar months after freezing, not automatic safety expiry dates. The warning sensor counts portions with quality dates within 14 days or already passed. The database is stored locally in HA storage. Back it up with HA; do not commit it to GitHub. Restrict access to trusted HA users and MCP clients.
 

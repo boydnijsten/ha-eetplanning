@@ -6,18 +6,31 @@ class EetplanningCard extends HTMLElement {
     this.tab="today";
     this.busy=false;
     this.error="";
+    this.shoppingItems=null;
+    this.shoppingLoading=false;
+    this.shoppingError="";
+    this.shoppingRequest=0;
+    this.showStock=false;
+    this.newItem="";
   }
   resetForm() { this.rating=null; this.portions=0; this.edit=false; this.details=false; }
-  static getStubConfig() { return {entity:"sensor.eetplanning_vandaag"}; }
+  static getStubConfig() { return {entity:"sensor.eetplanning_vandaag",shopping_entity:"todo.eetplanning_boodschappen"}; }
   setConfig(config) {
     this.config={...EetplanningCard.getStubConfig(),...config};
     this._state=this._hass?.states[this.config.entity];
+    this._shoppingState=this._hass?.states[this.config.shopping_entity];
+    this.shoppingRequest++; this.shoppingItems=null; this.shoppingLoading=false; this.shoppingError="";
     this.resetForm(); this.render();
+    if(this.tab==="shopping" && this._hass) this.loadShopping();
   }
   set hass(value) {
     this._hass=value;
     const state=value.states[this.config?.entity];
-    if(state===this._state) return;
+    const shoppingState=value.states[this.config?.shopping_entity];
+    const shoppingChanged=shoppingState!==this._shoppingState;
+    this._shoppingState=shoppingState;
+    if(shoppingChanged && this.tab==="shopping" && !this.busy) this.loadShopping();
+    if(state===this._state) { if(shoppingChanged && this.tab==="shopping") this.render(); return; }
     this._state=state;
     const t=state?.attributes?.today;
     const key=t ? t.date+":"+t.recipe_id+":"+t.name : "";
@@ -70,6 +83,112 @@ class EetplanningCard extends HTMLElement {
     } catch(e) { this.error=e.message||String(e); }
     finally { this.busy=false; this.render(); }
   }
+  openTab(tab) {
+    this.tab=tab; this.error=""; this.render();
+    if(tab==="shopping") this.loadShopping();
+  }
+  async loadShopping() {
+    if(!this._hass || !this.config) return;
+    const request=++this.shoppingRequest;
+    const entity=this.config.shopping_entity;
+    if(!this._hass.states[entity]) {
+      this.shoppingItems=null; this.shoppingLoading=false;
+      this.shoppingError="Boodschappenlijst niet beschikbaar"; this.render(); return;
+    }
+    this.shoppingLoading=true; this.shoppingError=""; this.render();
+    try {
+      const result=await this._hass.callWS({
+        type:"call_service",domain:"todo",service:"get_items",
+        target:{entity_id:entity},
+        service_data:{status:["needs_action","completed"]},
+        return_response:true
+      });
+      if(request!==this.shoppingRequest) return;
+      const items=(result.response||result)[entity]?.items;
+      if(!Array.isArray(items)) throw new Error("Onverwacht antwoord van boodschappenlijst");
+      this.shoppingItems=items;
+    } catch(e) {
+      if(request===this.shoppingRequest) this.shoppingError=e.message||String(e);
+    } finally {
+      if(request===this.shoppingRequest) { this.shoppingLoading=false; this.render(); }
+    }
+  }
+  async shoppingAction(service,data) {
+    if(this.busy||this.shoppingLoading) return;
+    this.busy=true; this.shoppingError=""; this.render();
+    try {
+      await this._hass.callService("todo",service,data,{entity_id:this.config.shopping_entity});
+      if(service==="add_item") this.newItem="";
+      await this.loadShopping();
+    } catch(e) { this.shoppingError=e.message||String(e); }
+    finally { this.busy=false; this.render(); }
+  }
+  onList(name) {
+    return (this.shoppingItems||[]).some(x=>x.status!=="completed" && x.summary?.trim().toLowerCase()===name.trim().toLowerCase());
+  }
+  addShopping(name) {
+    name=name.trim();
+    if(name && !this.onList(name)) this.shoppingAction("add_item",{item:name,description:"Vaste boodschappen"});
+  }
+  renderShopping(card,a) {
+    const header=this.node("div",undefined,"row");
+    const count=(this.shoppingItems||[]).filter(x=>x.status!=="completed").length;
+    header.append(this.node("div","Boodschappen","title"),this.node("span",undefined,"spacer"),
+      this.button("↻",()=>this.loadShopping(),this.shoppingLoading,"step"));
+    header.lastChild.setAttribute("aria-label","Boodschappen vernieuwen");
+    card.append(header);
+    if(this.shoppingError) card.append(this.node("div",this.shoppingError,"warn"));
+    if(this.shoppingLoading && this.shoppingItems===null) {card.append(this.node("div","Laden…","small"));return;}
+    if(!this.shoppingItems) return;
+    card.append(this.node("div",count+" nog te halen","small"));
+    const quick=this.node("div",undefined,"chips");
+    for(const name of a.shopping_favorites||[]) {
+      const listed=this.onList(name);
+      quick.append(this.button((listed?"✓ ":"+ ")+name,()=>this.addShopping(name),listed||this.shoppingLoading,"chip"));
+    }
+    if(quick.childNodes.length) card.append(this.node("div","Snel toevoegen","small"),quick);
+    const inputRow=this.node("div",undefined,"row");
+    const input=this.node("input",undefined,"spacer");
+    input.placeholder="Ander product…";input.value=this.newItem;input.maxLength=100;
+    input.setAttribute("aria-label","Product toevoegen");
+    input.addEventListener("input",()=>{this.newItem=input.value;});
+    input.addEventListener("keydown",e=>{if(e.key==="Enter") this.addShopping(input.value);});
+    inputRow.append(input,this.button("+",()=>this.addShopping(input.value),this.shoppingLoading,"step"));
+    card.append(inputRow);
+    const groups=new Map();
+    for(const item of this.shoppingItems) {
+      const group=item.description?.trim()||"Overig";
+      if(!groups.has(group)) groups.set(group,[]);
+      groups.get(group).push(item);
+    }
+    for(const [group,items] of groups) {
+      card.append(this.node("div",group,"shopping-group"));
+      for(const item of items) {
+        const done=item.status==="completed";
+        const b=this.button("",()=>this.shoppingAction("update_item",{item:item.uid,status:done?"needs_action":"completed"}),!item.uid||this.shoppingLoading,"check-item"+(done?" checked":""));
+        b.setAttribute("role","checkbox");b.setAttribute("aria-checked",String(done));
+        b.append(this.icon(done?"checkbox-marked":"checkbox-blank-outline"),this.node("span",item.summary||""));
+        card.append(b);
+      }
+    }
+    card.append(this.button(this.showStock?"Verberg voorraad":"Voorraad beheren",()=>{this.showStock=!this.showStock;this.render();},false,"full"));
+    if(this.showStock) {
+      const statuses={unknown:"Onbekend",stocked:"Op voorraad",low:"Bijna op",out:"Op"};
+      for(const [name,status] of Object.entries(a.stock||{})) {
+        const line=this.node("div",undefined,"line");
+        const row=this.node("div",undefined,"row");
+        const select=this.node("select");
+        select.setAttribute("aria-label","Voorraad "+name);select.disabled=this.busy;
+        for(const [value,label] of Object.entries(statuses)) {
+          const option=this.node("option",label);option.value=value;select.append(option);
+        }
+        select.value=status;select.addEventListener("change",()=>this.call("set_stock",{name,status:select.value}));
+        row.append(this.node("span",name,"spacer"),select);line.append(row);
+        if(status==="low"||status==="out") line.append(this.button(this.onList(name)?"✓ Op lijst":"+ Boodschappenlijst",()=>this.addShopping(name),this.onList(name)||this.shoppingLoading,"full"));
+        card.append(line);
+      }
+    }
+  }
   render() {
     if(!this.shadowRoot||!this.config) return;
     const css=this.node("style");
@@ -103,6 +222,16 @@ class EetplanningCard extends HTMLElement {
       a.link{display:flex;align-items:center;gap:6px;text-decoration:none;color:var(--primary-color);font-size:13px}
       a.link ha-icon{--mdc-icon-size:17px}
       .ingredients{margin:4px 0;padding-inline-start:18px;font-size:13px}
+      .shopping-group{font-size:12px;color:var(--secondary-text-color);font-weight:600;margin:12px 0 2px;white-space:pre-line}
+      .check-item{display:flex;gap:8px;align-items:center;text-align:left;width:100%;background:transparent;border-radius:8px;padding:4px 2px;min-height:44px}
+      .check-item ha-icon{flex:none;color:var(--primary-color);--mdc-icon-size:22px}
+      .check-item span{overflow-wrap:anywhere}
+      .check-item.checked span{text-decoration:line-through;color:var(--secondary-text-color)}
+      .freezer-link{display:flex;align-items:center;gap:6px;justify-content:center;color:var(--secondary-text-color);background:transparent;font-size:13px;width:100%;margin-top:5px}
+      .freezer-link ha-icon{--mdc-icon-size:18px}
+      .chips{display:flex;flex-wrap:wrap;gap:4px;margin:6px 0}
+      .chip{font-size:12px}
+      input,select{font:inherit;color:var(--primary-text-color);background:var(--secondary-background-color);border:1px solid var(--divider-color);border-radius:8px;padding:8px;min-height:40px;box-sizing:border-box;max-width:100%}
     `;
     const card=this.node("ha-card");
     const a=this._state?.attributes;
@@ -112,8 +241,8 @@ class EetplanningCard extends HTMLElement {
     }
     const nav=this.node("div",undefined,"nav");
     const total=(a.freezer||[]).reduce((sum,x)=>sum+x.portions,0);
-    for(const [tab,label] of [["today","Vandaag"],["week","Week"],["freezer",total?"Vriezer · "+total:"Vriezer"]]) {
-      const b=this.button(label,()=>{this.tab=tab;this.render();},false,this.tab===tab?"active":"");
+    for(const [tab,label] of [["today","Vandaag"],["week","Week"],["shopping","Boodschappen"]]) {
+      const b=this.button(label,()=>this.openTab(tab),false,this.tab===tab?"active":"");
       b.setAttribute("aria-pressed",String(this.tab===tab)); nav.append(b);
     }
     card.append(nav);
@@ -122,7 +251,9 @@ class EetplanningCard extends HTMLElement {
       card.append(this.button(n+" portie(s) binnenkort op",()=>{this.tab="freezer";this.render();},false,"warn full"));
     }
     if(this.error) card.append(this.node("div",this.error,"warn"));
-    if(this.tab==="week") {
+    if(this.tab==="shopping") {
+      this.renderShopping(card,a);
+    } else if(this.tab==="week") {
       for(const x of a.week||[]) {
         const line=this.node("div",undefined,"line");
         line.append(this.node("div",this.fmt(x.date,true),"small"),this.node("div",(x.done?"✓ ":"")+(x.name||"Niet gepland")));
@@ -130,6 +261,7 @@ class EetplanningCard extends HTMLElement {
         card.append(line);
       }
     } else if(this.tab==="freezer") {
+      card.append(this.button("← Vandaag",()=>this.openTab("today"),false,"back"));
       if(!total) card.append(this.node("div","Geen porties op voorraad"));
       for(const x of a.freezer||[]) {
         const line=this.node("div",undefined,"line");
@@ -166,6 +298,12 @@ class EetplanningCard extends HTMLElement {
           this.button("+",()=>{this.portions++;this.render();},this.portions>=100,"step"));
         card.append(row,this.button("Opslaan",()=>this.call("finish_meal",{date:t.date,recipe_id:t.recipe_id,rating:t.rating==null?this.rating:null,portions:this.portions}),false,"primary full"));
       } else if(canRegister) {
+        for(const task of t.prep||[]) {
+          const b=this.button("",()=>this.call("set_prep_task",{date:t.date,recipe_id:t.recipe_id,kind:task.kind,item:task.item,done:!task.done}),false,"check-item"+(task.done?" checked":""));
+          b.setAttribute("role","checkbox");b.setAttribute("aria-checked",String(task.done));
+          b.append(this.icon(task.done?"checkbox-marked":"checkbox-blank-outline"),this.node("span",(task.kind==="thaw_items"?"Uit vriezer: ":"Uit voorraad: ")+task.item));
+          card.append(b);
+        }
         if(t.rating) card.append(this.node("div","★ "+t.rating+"/5","small"));
         const link=this.link(t.recipe_url); if(link) card.append(link);
         if(t.ingredients?.length) {
@@ -181,9 +319,14 @@ class EetplanningCard extends HTMLElement {
         card.append(this.node("div","Morgen · "+(a.tomorrow?.name||"Niet gepland"),"small"));
       }
     }
+    if(this.tab==="today"&&!this.edit) {
+      const freezerLink=this.button("",()=>this.openTab("freezer"),false,"freezer-link");
+      freezerLink.append(this.icon("snowflake"),this.node("span","Vriezer · "+total+" portie(s)"));
+      card.append(freezerLink);
+    }
     this.shadowRoot.replaceChildren(css,card);
   }
 }
 if(!customElements.get("eetplanning-card")) customElements.define("eetplanning-card",EetplanningCard);
 window.customCards=window.customCards||[];
-if(!window.customCards.some(x=>x.type==="eetplanning-card")) window.customCards.push({type:"eetplanning-card",name:"Eetplanning",description:"Vandaag, weekmenu en vriezervoorraad"});
+if(!window.customCards.some(x=>x.type==="eetplanning-card")) window.customCards.push({type:"eetplanning-card",name:"Eetplanning",description:"Vandaag, weekmenu, boodschappen en vriezervoorraad"});
