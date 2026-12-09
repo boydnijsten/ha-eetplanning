@@ -186,6 +186,44 @@ class ModelTests(unittest.TestCase):
         data = model.change(data, "set_stock", {"name": "Pommes", "ean": None, "product_url": None}, self.today)
         self.assertIsNone(model.snapshot(data, self.today)["stock"]["Pommes"]["ean"])
 
+    def test_library_migration_preserves_inventory_and_preferences(self):
+        old = {"recipes": {"x": {"name": "X"}}, "plan": {}, "freezer": {}, "history": {},
+               "stock": {"Eiersalade": {"quantity": 2, "unit": "bakje", "brand": "Johma", "product_text": "Eisalade 175 g", "package_size": 1},
+                         "Other": {"quantity": 3, "unit": "bakje", "comparison_group": "Eiersalade"},
+                         "Nutrilon 1": {"quantity": 1, "minimum": 1, "unit": "doos"}},
+               "preferences": {"receipt_product_reference": {"Ei": {"name": "Eiersalade", "price": 3.19}, "Fresh": {"name": "Broccoli", "size": "1 stuk"}, "Skip": {"name": "X"}, "Ambiguous": {"name": "Other"}},
+                               "receipt_exclusions": ["Skip"], "receipt_unresolved": {"Ambiguous": "check"}, "stock_policy": {"method": "Nutrilon 1 altijd minimaal 1 reservedoos"}}}
+        data = model.migrate(old)
+        self.assertEqual(model.migrate(data), data)
+        self.assertEqual(data["preferences"], old["preferences"])
+        self.assertEqual(data["recipes"], old["recipes"])
+        self.assertEqual(data["stock"]["Eiersalade"], old["stock"]["Eiersalade"])
+        self.assertEqual(data["stock"]["Other"], old["stock"]["Other"])
+        self.assertTrue(data["stock"]["Nutrilon 1"]["minimum_locked"])
+        self.assertEqual(len(data["products"]), 2)
+        linked = next(p for p in data["products"].values() if p["stock_name"] == "Eiersalade")
+        self.assertEqual(linked["receipt_aliases"], ["Ei"])
+        self.assertIsNone(linked["package_price"])
+        self.assertEqual(linked["receipt_reference_price"], 3.19)
+        self.assertEqual(next(p for p in data["products"].values() if p["name"] == "Broccoli")["stock_name"], None)
+
+    def test_product_library_independent_and_linking(self):
+        data = model.change(self.data, "set_stock", {"name": "Salad", "quantity": 2, "unit": "bakje", "minimum": 1, "target_quantity": 3, "minimum_locked": True}, self.today)
+        for key in ("a", "b"):
+            data = model.change(data, "upsert_product", {"product_id": key, "name": key, "stock_name": "Salad", "receipt_aliases": ["Salad"]}, self.today)
+        self.assertEqual(model.snapshot(data, self.today)["stock"]["Salad"]["product_ids"], ["a", "b"])
+        self.assertEqual(data["stock"]["Salad"]["quantity"], 2)
+        data = model.change(data, "set_stock", {"name": "Salad", "minimum": 0}, self.today)
+        self.assertTrue(data["stock"]["Salad"]["minimum_locked"])
+        self.assertEqual(data["stock"]["Salad"]["target_quantity"], 3)
+        data = model.change(data, "upsert_product", {"product_id": "c", "name": "Broccoli", "unit": "stuk", "package_size": 1}, self.today)
+        data = model.change(data, "add_product_to_stock", {"product_id": "c", "stock_name": "Broccoli"}, self.today)
+        self.assertIsNone(data["stock"]["Broccoli"]["quantity"])
+        self.assertEqual(data["products"]["c"]["stock_quantity_per_package"], 1)
+        data = model.change(data, "add_product_to_stock", {"product_id": "c", "stock_name": "Salad"}, self.today)
+        self.assertEqual(data["stock"]["Salad"]["quantity"], 2)
+        self.assertIsNone(data["products"]["c"]["stock_quantity_per_package"])
+
 
 if __name__ == "__main__":
     unittest.main()

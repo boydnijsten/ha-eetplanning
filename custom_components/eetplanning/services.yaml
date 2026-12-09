@@ -59,7 +59,7 @@ set_prep_task:
         object:
 set_stock:
   name: Set pantry quantity
-  description: "Payload: name, quantity (number 0–1000000 or null if unknown; up to three decimal places, optional for metadata-only changes), optional unit, minimum, category, step, package_size, package_unit, package_price (EUR or null), comparison_size, comparison_unit, comparison_group, portion_size (optional positive quantity or null), display_mode (stock, packages, portions, comparison), brand, product_text, product_url (HTTP(S)), ean (8, 12, 13 or 14 digits as string). Optional product metadata can be cleared with null. Quantities allow three decimal places. Absolute counted quantity."
+  description: "Payload: name, quantity (number 0–1000000 or null if unknown; up to three decimal places, optional for metadata-only changes), optional unit, minimum, target_quantity (number or null), minimum_locked (boolean policy flag), category, step, package_size, package_unit, package_price (EUR or null), comparison_size, comparison_unit, comparison_group, portion_size (optional positive quantity or null), display_mode (stock, packages, portions, comparison), brand, product_text, product_url (HTTP(S)), ean (8, 12, 13 or 14 digits as string). Optional product metadata can be cleared with null. Quantities allow three decimal places. Absolute counted quantity."
   fields:
     payload:
       required: true
@@ -84,6 +84,23 @@ record_stock_use:
 undo_inventory:
   name: Undo inventory action
   description: "Payload: undo_id from a successful adjust_stock, record_stock_use or consume_freezer action. Restores the prior state only when the affected inventory has not changed. Cannot be undone twice."
+  fields:
+    payload:
+      required: true
+      selector:
+        object:
+
+upsert_product:
+  name: Save product library entry
+  description: "Payload: product_id (stable unique string), name (required for new entry), optional stock_name (existing stock article or null), stock_quantity_per_package (positive quantity in linked stock unit or null), category, brand, product_text, product_url, ean, unit, package_size, package_unit, package_price, comparison_size, comparison_unit, comparison_group, receipt_aliases (list of strings), receipt_size_text, receipt_reference_price. Omitted fields retained. Does not change stock counts."
+  fields:
+    payload:
+      required: true
+      selector:
+        object:
+add_product_to_stock:
+  name: Link library product to stock
+  description: "Payload: product_id, stock_name, optional unit (required for new article if product unit unknown), optional stock_quantity_per_package. Links to an existing article or creates an article with unknown quantity. Never adds purchased stock."
   fields:
     payload:
       required: true

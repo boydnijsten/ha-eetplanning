@@ -5,7 +5,7 @@ from homeassistant.helpers.storage import Store
 from homeassistant.helpers import dispatcher
 from homeassistant.util import dt as dt_util
 from .const import DOMAIN
-from .model import empty, change, snapshot
+from .model import empty, change, snapshot, migrate
 
 
 class Database:
@@ -18,7 +18,10 @@ class Database:
     async def load(self):
         saved = await self.store.async_load()
         if saved is not None:
-            self.data = saved
+            updated = migrate(saved)
+            if updated != saved:
+                await self.store.async_save(updated)
+            self.data = updated
 
     async def mutate(self, operation, payload):
         async with self.lock:

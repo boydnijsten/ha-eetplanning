@@ -10,7 +10,8 @@ Eetplanning is a local Home Assistant custom integration for meal planning, reci
 - Date-based meal planning, including meals without a recipe, such as eating elsewhere.
 - Meal registration, preparation tasks, and recording portions frozen after cooking.
 - Household stock management with categories, search, decimal quantities, configurable withdrawal steps, purchase pack sizes and minimum stock levels.
-- Optional reference prices and comparable prices per kilogram, liter or item.
+- Product library with specific product variants, receipt aliases, reference prices and optional links to shared stock articles.
+- Optional target stock and a fixed-minimum policy flag; comparable prices per kilogram, liter or item.
 - Meal-specific inventory usage, including marking products as empty.
 - Freezer inventory with portions, original freezing dates and quality-date reminders.
 - Undo for inventory adjustments, meal-specific stock usage and freezer withdrawals.
@@ -55,11 +56,19 @@ Ratings use a scale from 1 to 5: **Niet meer maken**, **Viel tegen**, **Prima vo
 
 Stock is tracked in a configurable base unit, such as pieces, bottles, bags, kilograms or liters. Quantities can have up to three decimal places. Unknown quantities are represented by `null`, not zero.
 
-Each product can define a withdrawal step, optional portion size, purchase pack, minimum stock and optional reference price. The primary display can use stock units, complete portions, package equivalents or comparable weight/volume; all are derived from one stored quantity. Products can be withdrawn independently of a meal or linked to today's recipe. Meal-specific usage can be recorded once per product per meal, either as a deduction or as empty stock.
+Each stock article can define a withdrawal step, optional portion size, reference purchase pack, minimum stock and optional target quantity. A fixed minimum is a policy flag for external assistants, not a restriction on manual edits. The primary display can use stock units, complete portions, package equivalents or comparable weight/volume; all are derived from one stored quantity. Products can be withdrawn independently of a meal or linked to today's recipe. Meal-specific usage can be recorded once per product per meal, either as a deduction or as empty stock.
 
 At or below the minimum stock level, products can be added to the shopping list. Purchasing a product or checking it off the shopping list does not automatically replenish inventory.
 
 Supported inventory adjustments and freezer withdrawals can be undone. Undo restores the previous record only if its current state still matches the recorded result. Manual absolute count edits and shopping actions are not included in the undo mechanism. The dashboard's undo history is retained until the card is reloaded; the backend maintains a bounded journal.
+
+### Product library
+
+The product library stores specific items independently of stock. Multiple products can link to one stock article using its exact name; products with no link can be used as shopping references without managing inventory. Linking or creating a stock article does not increment its quantity. A newly created article starts with unknown quantity. Set an explicit stock quantity per purchase pack where needed to translate purchased products to stock units; the integration does not process purchases automatically.
+
+Each product has a stable `product_id`, `name`, nullable `stock_name`, optional `stock_quantity_per_package`, category, brand, product text, reference URL, EAN, product unit, package size and price, comparison unit and size, comparison group, and `receipt_aliases` (list of strings). Receipt aliases are reference data only. Optional `receipt_size_text` and `receipt_reference_price` preserve receipt reference information separately from normal prices. External clients interpret ambiguous receipts and recommend products; the user decides.
+
+On first upgrade, legacy stock metadata is copied into specific product records, exact-name receipt references are linked and other receipt references become unlinked products. Exclusions and unresolved entries are retained in preferences. Existing stock keys and quantities are not merged or renamed. Legacy stock metadata remains available for compatibility; product library records are the source for specific product information. The stock article retains reference pack and display settings for inventory use.
 
 ### Purchase packs and price comparison
 
@@ -71,6 +80,8 @@ Stock quantity, purchase pack size and comparable content are independent:
 | `unit` | Stock unit | fles |
 | `step` | Quantity used per withdrawal | 1 |
 | `minimum` | Replenishment threshold in stock units | 2 |
+| `target_quantity` | Optional desired stock in the same unit | 6 |
+| `minimum_locked` | Fixed-minimum policy flag; manual edits remain allowed | false |
 | `category` | Product category | Dranken |
 | `package_size` | Stock units in one purchase pack | 6 |
 | `package_unit` | Purchase pack label | sixpack |
@@ -131,7 +142,9 @@ All actions are in the `eetplanning` domain. Except for `get_data`, actions acce
 | `set_plan` | `entries`: up to 31 objects with `date` (YYYY-MM-DD) and `recipe_id` or `label`. Recipe entries may include `thaw_items` and `pantry_items`. Only supplied dates are updated; completed dates cannot be changed. |
 | `finish_meal` | `date` (defaults to today), `recipe_id`, optional `rating`, `portions` (0–100, default 0). Requires a matching meal. |
 | `set_prep_task` | `date`, `recipe_id`, `kind` (thaw_items or pantry_items), `item`, `done` (boolean). Today's unfinished meal only. |
-| `set_stock` | `name` and stock fields from the table above. Omitted fields retain their existing values. |
+| `set_stock` | `name` and stock fields from the table above. Omitted fields retain their existing values. Use product actions for specific product metadata. |
+| `upsert_product` | `product_id`, `name` for new entries; optional product fields and `receipt_aliases`, `stock_name` (existing article or null), `stock_quantity_per_package`. No inventory changes. |
+| `add_product_to_stock` | `product_id`, `stock_name`, optional `unit`, optional `stock_quantity_per_package`. Links to an existing article or creates one with unknown quantity. |
 | `adjust_stock` | `name`, and one of `delta` (signed stock quantity), `steps` (signed integer) or `packages` (signed integer) or `portions` (signed integer; requires portion size). Requires known stock and cannot result in negative quantities. Optional `undo_id`. |
 | `record_stock_use` | `date`, `recipe_id`, `name`, `mode` (use or empty), optional `amount` (defaults to product step), optional `undo_id`. Today's unfinished meal only; repeated use of the same product is rejected. |
 | `add_freezer` | `recipe_id`, `portions` (1–100), optional `frozen_on` and `batch_id`. |

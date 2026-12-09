@@ -3,12 +3,13 @@ from copy import deepcopy
 from datetime import date, timedelta
 from calendar import monthrange
 from uuid import uuid4
+from hashlib import sha256
 from decimal import Decimal, InvalidOperation
 from urllib.parse import urlsplit
 
 
 def empty():
-    return {"recipes": {}, "plan": {}, "freezer": {}, "history": {}, "preferences": {}}
+    return {"recipes": {}, "plan": {}, "freezer": {}, "history": {}, "preferences": {}, "products": {}, "product_schema": 1}
 
 
 def day(value):
@@ -110,7 +111,8 @@ def stock_record(data, name):
             "comparison_group": v.get("comparison_group") or name,
             "portion_size": v.get("portion_size"), "display_mode": v.get("display_mode", "stock"),
             "brand": v.get("brand"), "product_text": v.get("product_text"),
-            "product_url": v.get("product_url"), "ean": v.get("ean")}
+            "product_url": v.get("product_url"), "ean": v.get("ean"),
+            "target_quantity": v.get("target_quantity"), "minimum_locked": v.get("minimum_locked", False)}
 
 
 def priced_stock(data, name):
@@ -135,6 +137,193 @@ def stock_names(data):
     return list(dict.fromkeys([*[x for x in names if isinstance(x, str)], *data.get("stock", {})]))
 
 
+PRODUCT_FIELDS = ("brand", "product_text", "product_url", "ean", "category", "unit",
+                  "package_size", "package_unit", "package_price", "comparison_size", "comparison_unit", "comparison_group")
+PRODUCT_IDENTITY = ("brand", "product_text", "product_url", "ean")
+PRODUCT_METADATA = (*PRODUCT_IDENTITY, "package_price")
+
+
+def product_key(prefix, name):
+    return prefix + "-" + sha256(name.encode("utf-8")).hexdigest()[:32]
+
+
+def legacy_product(data, name):
+    r = stock_record(data, name)
+    product = {k: deepcopy(r[k]) for k in PRODUCT_FIELDS}
+    product.update(name=r["product_text"] or name, stock_name=name,
+                   stock_quantity_per_package=r["package_size"], receipt_aliases=[])
+    return product
+
+
+def migrate(current):
+    """One-time, idempotent migration. Preserve stock keys and all old data."""
+    data = deepcopy(current)
+    if data.get("product_schema") == 1:
+        return data
+    products = data.setdefault("products", {})
+    prefs = data.get("preferences", {})
+    stock = data.get("stock", {})
+    by_name = {}
+    for name in stock_names(data):
+        by_name.setdefault(name.casefold(), []).append(name)
+        raw = stock.get(name)
+        if isinstance(raw, dict) and any(raw.get(k) is not None and raw.get(k) != "" for k in PRODUCT_METADATA):
+            products.setdefault(product_key("legacy", name), legacy_product(data, name))
+    refs = prefs.get("receipt_product_reference", {})
+    excluded = prefs.get("receipt_exclusions", [])
+    unresolved = prefs.get("receipt_unresolved", {})
+    if isinstance(refs, dict):
+        for alias, ref in refs.items():
+            if not isinstance(alias, str) or not alias.strip() or alias in excluded or alias in unresolved:
+                continue
+            if not isinstance(ref, dict) or not isinstance(ref.get("name"), str) or not ref["name"].strip():
+                continue
+            name = ref["name"].strip()
+            matches = by_name.get(name.casefold(), [])
+            if len(matches) == 1:
+                stock_name = matches[0]
+                key = product_key("legacy", stock_name)
+                product = products.setdefault(key, legacy_product(data, stock_name))
+            else:
+                key = product_key("receipt", alias)
+                product = products.setdefault(key, {"name": name, "stock_name": None,
+                                                   "stock_quantity_per_package": None, "receipt_aliases": []})
+            aliases = product.setdefault("receipt_aliases", [])
+            if alias not in aliases:
+                aliases.append(alias)
+            # Receipt values are references, not normal prices or confirmed pack sizes.
+            if isinstance(ref.get("size"), str) and ref["size"].strip():
+                product.setdefault("receipt_size_text", ref["size"])
+            if type(ref.get("price")) in (int, float):
+                try:
+                    product.setdefault("receipt_reference_price", stock_number(ref["price"], 0, 100000, 2))
+                except ValueError:
+                    pass
+            if not product.get("product_url") and ref.get("url"):
+                try:
+                    product["product_url"] = recipe_url(ref["url"])
+                except (ValueError, TypeError):
+                    pass
+    # This is an explicit household policy already stored in the user's preferences.
+    policy = prefs.get("stock_policy", {})
+    if isinstance(policy, dict) and "Nutrilon 1 altijd minimaal 1 reservedoos" in str(policy.get("method", "")):
+        if isinstance(stock.get("Nutrilon 1"), dict):
+            stock["Nutrilon 1"].setdefault("minimum_locked", True)
+    data["product_schema"] = 1
+    return data
+
+
+def product_record(data, product_id):
+    product = data.get("products", {}).get(product_id)
+    if not product:
+        raise ValueError("Unknown library product")
+    return deepcopy(product)
+
+
+def product_view(product):
+    result = deepcopy(product)
+    price, pack, size = (product.get(k) for k in ("package_price", "package_size", "comparison_size"))
+    result["unit_price"] = (round(float(Decimal(str(price)) / (Decimal(str(pack)) * Decimal(str(size)))), 4)
+                            if price is not None and pack and size else None)
+    return result
+
+
+def update_product(data, p):
+    key = string(p["product_id"], 100)
+    product = deepcopy(data.get("products", {}).get(key, {"receipt_aliases": [], "stock_name": None,
+                       "stock_quantity_per_package": None}))
+    if "name" in p:
+        product["name"] = string(p["name"], 200)
+    if not product.get("name"):
+        raise ValueError("A product needs a name")
+    for field, limit in (("brand", 100), ("product_text", 1000), ("category", 60), ("unit", 32),
+                         ("package_unit", 32), ("comparison_unit", 32), ("comparison_group", 100),
+                         ("receipt_size_text", 200)):
+        if field in p:
+            v = p[field]
+            product[field] = None if v is None or v == "" else string(v, limit)
+    for field in ("package_size", "comparison_size", "stock_quantity_per_package"):
+        if field in p:
+            v = p[field]
+            product[field] = None if v is None else stock_number(v, 0.001)
+    for field in ("package_price", "receipt_reference_price"):
+        if field in p:
+            v = p[field]
+            product[field] = None if v is None else stock_number(v, 0, 100000, 2)
+    if "product_url" in p:
+        product["product_url"] = recipe_url(p["product_url"])
+    if "ean" in p:
+        v = p["ean"]
+        if v is None or v == "":
+            product["ean"] = None
+        else:
+            v = string(v, 14)
+            if len(v) not in (8, 12, 13, 14) or not v.isascii() or not v.isdigit():
+                raise ValueError("EAN/GTIN must be 8, 12, 13 or 14 digits")
+            product["ean"] = v
+    if "receipt_aliases" in p:
+        aliases = p["receipt_aliases"]
+        if not isinstance(aliases, list) or len(aliases) > 100:
+            raise ValueError("receipt_aliases must be a list of up to 100 strings")
+        product["receipt_aliases"] = list(dict.fromkeys(string(x, 200) for x in aliases))
+    if "stock_name" in p:
+        target = p["stock_name"]
+        if target is not None:
+            target = string(target, 100)
+            if target not in stock_names(data):
+                raise ValueError("Unknown stock article; use add_product_to_stock")
+        if target != product.get("stock_name") and "stock_quantity_per_package" not in p:
+            product["stock_quantity_per_package"] = None
+        product["stock_name"] = target
+    if product.get("stock_name") is None:
+        product["stock_quantity_per_package"] = None
+    data.setdefault("products", {})[key] = product
+
+
+def add_product_to_stock(data, p):
+    key = string(p["product_id"], 100)
+    product = product_record(data, key)
+    name = string(p["stock_name"], 100)
+    existing = stock_names(data)
+    if name not in existing:
+        if any(n.casefold() == name.casefold() for n in existing):
+            raise ValueError("Use the existing stock article name")
+        unit = string(p.get("unit") or product.get("unit"), 32)
+        record = stock_record(data, name)
+        record.update(unit=unit, quantity=None, category=product.get("category") or default_stock_category(name),
+                      comparison_unit=unit, comparison_group=name)
+        # New stock starts unknown. Product references never imply purchases.
+        if unit == product.get("unit"):
+            for field in ("package_size", "package_unit", "comparison_size", "comparison_unit"):
+                if product.get(field) is not None:
+                    record[field] = product[field]
+        data.setdefault("stock", {})[name] = record
+    conversion = p.get("stock_quantity_per_package")
+    if conversion is None and stock_record(data, name)["unit"] == product.get("unit"):
+        conversion = product.get("package_size")
+    update_product(data, {"product_id": key, "stock_name": name, "stock_quantity_per_package": conversion})
+
+
+def sync_legacy_product(data, name, p):
+    """Keep old metadata-writing clients working without changing other variants."""
+    if not any(k in p for k in PRODUCT_METADATA):
+        return
+    products = data.setdefault("products", {})
+    key = product_key("legacy", name)
+    r = stock_record(data, name)
+    if key in products:
+        if products[key].get("stock_name") != name:
+            raise ValueError("Legacy product no longer linked; use upsert_product")
+        updates = {k: r[k] for k in PRODUCT_FIELDS if k in p}
+        if "product_text" in p and r.get("product_text"):
+            updates["name"] = r["product_text"]
+        update_product(data, {"product_id": key, **updates})
+    elif any(v.get("stock_name") == name for v in products.values()):
+        raise ValueError("Use upsert_product for linked product metadata")
+    elif any(r.get(k) is not None for k in PRODUCT_METADATA):
+        products[key] = legacy_product(data, name)
+
+
 def recipe_stock(data, entry):
     recipe = data["recipes"].get(entry.get("recipe_id"), {})
     names = stock_names(data)
@@ -145,7 +334,7 @@ def recipe_stock(data, entry):
 
 def change(current, operation, p, today):
     """Validate and apply to a copy. Invalid calls leave the original intact."""
-    data = deepcopy(current)
+    data = migrate(current) if current.get("product_schema") != 1 else deepcopy(current)
     undo_id = p.get("undo_id") if operation in ("adjust_stock", "record_stock_use", "consume_freezer") else None
     if undo_id is not None:
         undo_id = string(undo_id, 64)
@@ -286,6 +475,10 @@ def change(current, operation, p, today):
             completed.append(p["item"])
         elif not p["done"] and p["item"] in completed:
             completed.remove(p["item"])
+    elif operation == "upsert_product":
+        update_product(data, p)
+    elif operation == "add_product_to_stock":
+        add_product_to_stock(data, p)
     elif operation == "set_stock":
         name = string(p["name"], 100)
         record = stock_record(data, name)
@@ -293,6 +486,12 @@ def change(current, operation, p, today):
             record["unit"] = string(p["unit"], 32)
         if "minimum" in p:
             record["minimum"] = stock_number(p["minimum"])
+        if "target_quantity" in p:
+            record["target_quantity"] = None if p["target_quantity"] is None else stock_number(p["target_quantity"])
+        if "minimum_locked" in p:
+            if type(p["minimum_locked"]) is not bool:
+                raise ValueError("minimum_locked must be a boolean")
+            record["minimum_locked"] = p["minimum_locked"]
         for field in ("step", "package_size", "comparison_size"):
             if field in p:
                 record[field] = stock_number(p[field], 0.001)
@@ -344,6 +543,7 @@ def change(current, operation, p, today):
             else:
                 raise ValueError("Enter an actual quantity instead of a status")
         data.setdefault("stock", {})[name] = record
+        sync_legacy_product(data, name, p)
     elif operation == "adjust_stock":
         name = string(p["name"], 100)
         record = stock_record(data, name)
@@ -437,8 +637,11 @@ def snapshot(data, today, after_dinner=False):
     limit = (d + timedelta(days=14)).isoformat()
     preferences = data.get("preferences", {})
     stock = {name: priced_stock(data, name) for name in stock_names(data)}
+    products = {key: product_view(product) for key, product in data.get("products", {}).items()}
+    for name, record in stock.items():
+        record["product_ids"] = [key for key, product in products.items() if product.get("stock_name") == name]
     favorites = list(dict.fromkeys([*stock, *[x for x in preferences.get("shopping_favorites", []) if isinstance(x, str)]]))
-    return {"stock": stock, "shopping_favorites": favorites, "today": planned(today), "tomorrow": planned((d + timedelta(days=1)).isoformat()),
+    return {"stock": stock, "products": products, "shopping_favorites": favorites, "today": planned(today), "tomorrow": planned((d + timedelta(days=1)).isoformat()),
             "week": [planned((monday + timedelta(days=i)).isoformat()) for i in range(7)],
             "freezer": freezer, "expiring": [x for x in freezer if x["quality_date"] <= limit],
             "after_dinner": after_dinner}
