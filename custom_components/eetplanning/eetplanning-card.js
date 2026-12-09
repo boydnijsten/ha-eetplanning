@@ -80,11 +80,12 @@ class EetplanningCard extends HTMLElement {
     try {
       await this._hass.callService("eetplanning",service,{payload});
       if(service==="finish_meal") this.resetForm();
-    } catch(e) { this.error=e.message||String(e); }
+      return true;
+    } catch(e) { this.error=e.message||String(e); return false; }
     finally { this.busy=false; this.render(); }
   }
   openTab(tab) {
-    this.tab=tab; this.error=""; this.render();
+    this.tab=tab; this.stockEditor=null; this.error=""; this.render();
     if(tab==="shopping") this.loadShopping();
   }
   async loadShopping() {
@@ -130,7 +131,37 @@ class EetplanningCard extends HTMLElement {
     name=name.trim();
     if(name && !this.onList(name)) this.shoppingAction("add_item",{item:name,description:"Vaste boodschappen"});
   }
+  editStock(name,record) {
+    this.stockEditor={name,quantity:record.quantity??"",unit:record.unit||"verpakking",minimum:record.minimum??1};
+    this.render();
+  }
+  renderStockEditor(card) {
+    const e=this.stockEditor;
+    card.append(this.node("div",e.name,"title"));
+    const field=(label,key,type)=>{
+      const row=this.node("label",undefined,"row");
+      const input=this.node("input",undefined,"spacer");
+      input.type=type;input.value=e[key];input.setAttribute("aria-label",label);
+      if(type==="number"){input.min="0";input.max="10000";input.step="1";}
+      else input.maxLength=32;
+      input.addEventListener("input",()=>{e[key]=input.value;});
+      row.append(this.node("span",label),input);card.append(row);
+    };
+    field("Aantal","quantity","number");field("Eenheid","unit","text");field("Minimum","minimum","number");
+    const row=this.node("div",undefined,"row");
+    row.append(this.button("Annuleren",()=>{this.stockEditor=null;this.render();}),
+      this.button("Opslaan",async()=>{
+        const valid=v=>v!==""&&Number.isInteger(Number(v))&&Number(v)>=0&&Number(v)<=10000;
+        if((e.quantity!==""&&!valid(e.quantity))||!valid(e.minimum)||!String(e.unit).trim()){
+          this.error="Vul hele aantallen en een eenheid in";this.render();return;
+        }
+        const ok=await this.call("set_stock",{name:e.name,quantity:e.quantity===""?null:Number(e.quantity),unit:e.unit,minimum:Number(e.minimum)});
+        if(ok){this.stockEditor=null;this.render();}
+      },false,"primary"));
+    card.append(row);
+  }
   renderShopping(card,a) {
+    if(this.stockEditor){this.renderStockEditor(card);return;}
     const header=this.node("div",undefined,"row");
     const count=(this.shoppingItems||[]).filter(x=>x.status!=="completed").length;
     header.append(this.node("div","Boodschappen","title"),this.node("span",undefined,"spacer"),
@@ -173,18 +204,26 @@ class EetplanningCard extends HTMLElement {
     }
     card.append(this.button(this.showStock?"Verberg voorraad":"Voorraad beheren",()=>{this.showStock=!this.showStock;this.render();},false,"full"));
     if(this.showStock) {
-      const statuses={unknown:"Onbekend",stocked:"Op voorraad",low:"Bijna op",out:"Op"};
-      for(const [name,status] of Object.entries(a.stock||{})) {
+      const addRow=this.node("div",undefined,"row");
+      const addName=this.node("input",undefined,"spacer");
+      addName.placeholder="Nieuw voorraadproduct…";addName.maxLength=100;
+      addRow.append(addName,this.button("+",()=>{const name=addName.value.trim();if(name&&!Object.hasOwn(a.stock||{},name)) this.call("set_stock",{name,quantity:null});},false,"step"));
+      card.append(addRow);
+      for(const [name,raw] of Object.entries(a.stock||{})) {
+        const record=typeof raw==="object"&&raw!==null?raw:{quantity:raw==="out"?0:null,unit:"verpakking",minimum:1};
+        const q=record.quantity;
         const line=this.node("div",undefined,"line");
         const row=this.node("div",undefined,"row");
-        const select=this.node("select");
-        select.setAttribute("aria-label","Voorraad "+name);select.disabled=this.busy;
-        for(const [value,label] of Object.entries(statuses)) {
-          const option=this.node("option",label);option.value=value;select.append(option);
-        }
-        select.value=status;select.addEventListener("change",()=>this.call("set_stock",{name,status:select.value}));
-        row.append(this.node("span",name,"spacer"),select);line.append(row);
-        if(status==="low"||status==="out") line.append(this.button(this.onList(name)?"✓ Op lijst":"+ Boodschappenlijst",()=>this.addShopping(name),this.onList(name)||this.shoppingLoading,"full"));
+        row.append(this.node("span",name,"spacer"),
+          this.button("−",()=>this.call("adjust_stock",{name,delta:-1}),q==null||q===0,"step"),
+          this.node("strong",q==null?"?":String(q),"count"),
+          this.button("+",()=>q==null?this.editStock(name,record):this.call("adjust_stock",{name,delta:1}),q>=10000,"step"));
+        line.append(row);
+        const info=this.node("div",undefined,"row");
+        info.append(this.node("span",q==null?"Nog tellen":(q===0?"Op":q<record.minimum?"Aanvullen":record.unit+" · min. "+record.minimum),"small spacer"),
+          this.button("Wijzigen",()=>this.editStock(name,record),false,"back"));
+        line.append(info);
+        if(q!=null&&q<=record.minimum) line.append(this.button(this.onList(name)?"✓ Op lijst":"+ Boodschappenlijst",()=>this.addShopping(name),this.onList(name)||this.shoppingLoading,"full"));
         card.append(line);
       }
     }
@@ -303,6 +342,22 @@ class EetplanningCard extends HTMLElement {
           b.setAttribute("role","checkbox");b.setAttribute("aria-checked",String(task.done));
           b.append(this.icon(task.done?"checkbox-marked":"checkbox-blank-outline"),this.node("span",(task.kind==="thaw_items"?"Uit vriezer: ":"Uit voorraad: ")+task.item));
           card.append(b);
+        }
+        if(t.stock_items?.length) {
+          card.append(this.node("div","Uit voorraad","shopping-group"));
+          for(const item of t.stock_items) {
+            const line=this.node("div",undefined,"line");
+            line.append(this.node("div",item.name),this.node("div",item.quantity==null?"Nog niet geteld":item.quantity+" "+item.unit+" · op voorraad","small"));
+            if(item.recorded) line.append(this.node("div","✓ Voorraad bijgewerkt","small"));
+            else {
+              const row=this.node("div",undefined,"row");
+              const record=(mode)=>this.call("record_stock_use",{date:t.date,recipe_id:t.recipe_id,name:item.name,mode});
+              row.append(this.button("−1",()=>record("use"),item.quantity==null||item.quantity===0),
+                this.button("☐ Op",()=>record("empty"),false));
+              line.append(row);
+            }
+            card.append(line);
+          }
         }
         if(t.rating) card.append(this.node("div","★ "+t.rating+"/5","small"));
         const link=this.link(t.recipe_url); if(link) card.append(link);

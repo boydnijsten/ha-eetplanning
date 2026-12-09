@@ -1,12 +1,12 @@
 # Eetplanning for Home Assistant
 
-Early development version 0.1.2. Local recipes, ratings, date-based meal planning and freezer batches with a compact Lovelace card. No cloud API or personal data in this repository.
+Early development version 0.1.3. Local recipes, ratings, date-based meal planning and freezer batches with a compact Lovelace card. No cloud API or personal data in this repository.
 
 ## Installation (development preview)
 
 1. Back up Home Assistant. In HACS add this repository as a custom repository, category **Integration**; download the default branch. Alternatively copy the `custom_components/eetplanning` folder into your HA configuration.
 2. Restart HA at a convenient time. Settings > Devices & services > Add integration > Eetplanning.
-3. In Settings > Dashboards > Resources (advanced mode), add `/eetplanning/eetplanning-card.js?v=0.1.2` as JavaScript module.
+3. In Settings > Dashboards > Resources (advanced mode), add `/eetplanning/eetplanning-card.js?v=0.1.3` as JavaScript module.
 4. Add a manual card to an existing dashboard:
 
 ```yaml
@@ -15,7 +15,7 @@ entity: sensor.eetplanning_vandaag
 shopping_entity: todo.eetplanning_boodschappen
 ```
 
-If HA assigns a different entity ID, use the actual ID. The card highlights the registration button from 18:30 HA local time, but the form opens only on request and can always be cancelled. Meals without a linked recipe (eating elsewhere or provisional labels) have no registration button. Optional recipe links open in a new browser context. Existing ratings are not requested again. Registering a meal twice is rejected. The small freezer link under Today opens the freezer view. The Shopping tab uses a configured HA to-do list; create it first if needed. Item descriptions group the list by day and recipe. Favorites are the standard_pantry and optional shopping_favorites preferences. Stock starts unknown and is explicitly set to stocked, low, or out; low/out items can be added to the shopping list with a tap. Checking off a purchased item does not automatically change stock. No automatic meal-plan shopping synchronization yet.
+If HA assigns a different entity ID, use the actual ID. The card highlights the registration button from 18:30 HA local time, but the form opens only on request and can always be cancelled. Meals without a linked recipe (eating elsewhere or provisional labels) have no registration button. Optional recipe links open in a new browser context. Existing ratings are not requested again. Registering a meal twice is rejected. The small freezer link under Today opens the freezer view. The Shopping tab uses a configured HA to-do list; create it first if needed. Item descriptions group the list by day and recipe. Favorites are the standard_pantry and optional shopping_favorites preferences. Stock is counted in whole units (e.g. packs, jars, pieces). Unknown quantities remain unknown. Set a unit and a minimum per product; stock at or below minimum can be added to the shopping list. The Today view shows explicitly linked recipe stock_items and matching pantry preparation items, with one-tap use of one unit or marking the product empty. A product can only be recorded once per meal; additional corrections use the stock manager. Checking off a purchased item does not automatically change stock. No automatic meal-plan shopping synchronization yet.
 
 ## Actions
 
@@ -42,7 +42,9 @@ data:
 `set_preferences`: payload.preferences, a mapping merged at top level.
 
 `set_prep_task`: payload.date, recipe_id, kind (thaw_items or pantry_items), item, done (boolean).
-`set_stock`: payload.name, status (unknown, stocked, low, out).
+`set_stock`: payload.name, quantity (whole number or null), optional unit and minimum.
+`adjust_stock`: payload.name, delta (signed whole number).
+`record_stock_use`: payload.date, recipe_id, name, mode (use or empty), optional amount (default 1). Idempotence is enforced by rejecting repeated meal/product recordings. Recipe upserts accept stock_items (exact product names). Legacy status values migrate to unknown except out (zero).
 
 Quality dates are three calendar months after freezing, not automatic safety expiry dates. The warning sensor counts portions with quality dates within 14 days or already passed. The database is stored locally in HA storage. Back it up with HA; do not commit it to GitHub. Restrict access to trusted HA users and MCP clients.
 

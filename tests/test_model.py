@@ -68,12 +68,35 @@ class ModelTests(unittest.TestCase):
         self.assertEqual([x["done"] for x in tasks], [False, True])
         data = model.change(data, "set_prep_task", {**payload, "done": False}, self.today)
         self.assertFalse(model.snapshot(data, self.today)["today"]["prep"][1]["done"])
-        data = model.change(data, "set_stock", {"name": "Rice", "status": "low"}, self.today)
-        self.assertEqual(model.snapshot(data, self.today)["stock"]["Rice"], "low")
+        data = model.change(data, "set_stock", {"name": "Rice", "quantity": 2, "unit": "pack"}, self.today)
+        self.assertEqual(model.snapshot(data, self.today)["stock"]["Rice"]["quantity"], 2)
         with self.assertRaises(ValueError):
             model.change(data, "set_stock", {"name": "Rice", "status": "bad"}, self.today)
         data = model.change(data, "set_plan", {"entries": [{"date": self.today, "label": "Elsewhere"}]}, self.today)
         self.assertEqual(model.snapshot(data, self.today)["today"]["prep"], [])
+
+    def test_quantity_and_recording(self):
+        data = model.change(self.data, "upsert_recipe", {"recipe_id": "demo", "stock_items": ["Rice"]}, self.today)
+        data = model.change(data, "set_stock", {"name": "Rice", "quantity": 3, "unit": "pack", "minimum": 1}, self.today)
+        data = model.change(data, "set_plan", {"entries": [{"date": self.today, "recipe_id": "demo"}]}, self.today)
+        payload = {"date": self.today, "recipe_id": "demo", "name": "Rice", "mode": "use"}
+        data = model.change(data, "record_stock_use", payload, self.today)
+        self.assertEqual(model.snapshot(data, self.today)["stock"]["Rice"]["quantity"], 2)
+        with self.assertRaises(ValueError):
+            model.change(data, "record_stock_use", payload, self.today)
+        data = model.change(data, "adjust_stock", {"name": "Rice", "delta": 2}, self.today)
+        self.assertEqual(model.snapshot(data, self.today)["stock"]["Rice"]["quantity"], 4)
+        with self.assertRaises(ValueError):
+            model.change(data, "adjust_stock", {"name": "Rice", "delta": -5}, self.today)
+
+    def test_empty_and_legacy_stock(self):
+        data = model.change(self.data, "upsert_recipe", {"recipe_id": "demo", "stock_items": ["Rice"]}, self.today)
+        data["stock"] = {"Rice": "stocked", "Pasta": "out"}
+        self.assertIsNone(model.snapshot(data, self.today)["stock"]["Rice"]["quantity"])
+        self.assertEqual(model.snapshot(data, self.today)["stock"]["Pasta"]["quantity"], 0)
+        data = model.change(data, "set_plan", {"entries": [{"date": self.today, "recipe_id": "demo"}]}, self.today)
+        data = model.change(data, "record_stock_use", {"date": self.today, "recipe_id": "demo", "name": "Rice", "mode": "empty"}, self.today)
+        self.assertEqual(model.snapshot(data, self.today)["stock"]["Rice"]["quantity"], 0)
 
 
 if __name__ == "__main__":

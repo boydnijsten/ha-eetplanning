@@ -64,6 +64,28 @@ def batch(data, recipe_id, portions, frozen_on, batch_id=None):
     return key
 
 
+def stock_record(data, name):
+    """Normalize legacy status strings without inventing a quantity."""
+    value = data.get("stock", {}).get(name)
+    if isinstance(value, dict):
+        return {"quantity": value.get("quantity"), "unit": value.get("unit", "verpakking"),
+                "minimum": value.get("minimum", 1)}
+    return {"quantity": 0 if value == "out" else None, "unit": "verpakking", "minimum": 1}
+
+
+def stock_names(data):
+    names = data.get("preferences", {}).get("standard_pantry", [])
+    return list(dict.fromkeys([*[x for x in names if isinstance(x, str)], *data.get("stock", {})]))
+
+
+def recipe_stock(data, entry):
+    recipe = data["recipes"].get(entry.get("recipe_id"), {})
+    names = stock_names(data)
+    explicit = recipe.get("stock_items", [])
+    tasks = entry.get("pantry_items", [])
+    return list(dict.fromkeys([*explicit, *[x for x in tasks if x in names]]))
+
+
 def change(current, operation, p, today):
     """Validate and apply to a copy. Invalid calls leave the original intact."""
     data = deepcopy(current)
@@ -84,6 +106,11 @@ def change(current, operation, p, today):
             r["ingredients"] = [string(i) for i in items]
         if "rating" in p:
             r["rating"] = None if p["rating"] is None else integer(p["rating"], 1, 5)
+        if "stock_items" in p:
+            items = p["stock_items"]
+            if not isinstance(items, list) or len(items) > 30:
+                raise ValueError("stock_items must be a list of product names")
+            r["stock_items"] = list(dict.fromkeys(string(x, 100) for x in items))
         if "recipe_url" in p:
             r["recipe_url"] = recipe_url(p["recipe_url"])
         r.setdefault("rating", None)
@@ -115,6 +142,7 @@ def change(current, operation, p, today):
                     entry[field] = items
                     completed = previous.get(field + "_done", []) if same_recipe else []
                     entry[field + "_done"] = [x for x in completed if x in items]
+                entry["stock_used"] = previous.get("stock_used", {}) if same_recipe else {}
                 data["plan"][d] = entry
             else:
                 data["plan"][d] = {"recipe_id": None, "label": string(e["label"])}
@@ -172,10 +200,57 @@ def change(current, operation, p, today):
             completed.remove(p["item"])
     elif operation == "set_stock":
         name = string(p["name"], 100)
-        status = p["status"]
-        if status not in ("unknown", "stocked", "low", "out"):
-            raise ValueError("Invalid stock status")
-        data.setdefault("stock", {})[name] = status
+        record = stock_record(data, name)
+        if "unit" in p:
+            record["unit"] = string(p["unit"], 32)
+        if "minimum" in p:
+            record["minimum"] = integer(p["minimum"], 0, 10000)
+        if "quantity" in p:
+            value = p["quantity"]
+            record["quantity"] = None if value is None else integer(value, 0, 10000)
+        elif "status" in p:
+            status = p["status"]
+            if status not in ("unknown", "stocked", "low", "out"):
+                raise ValueError("Invalid stock status")
+            if status == "out":
+                record["quantity"] = 0
+            elif status == "unknown":
+                record["quantity"] = None
+            else:
+                raise ValueError("Enter an actual quantity instead of a status")
+        data.setdefault("stock", {})[name] = record
+    elif operation == "adjust_stock":
+        name = string(p["name"], 100)
+        record = stock_record(data, name)
+        delta = integer(p["delta"], -10000, 10000)
+        if record["quantity"] is None:
+            raise ValueError("Count the stock first")
+        record["quantity"] = integer(record["quantity"] + delta, 0, 10000)
+        data.setdefault("stock", {})[name] = record
+    elif operation == "record_stock_use":
+        d = day(p.get("date", today))
+        if d != today or d in data["history"]:
+            raise ValueError("Only today's unfinished meal can be updated")
+        entry = data["plan"].get(d)
+        name = string(p["name"], 100)
+        if not entry or not entry.get("recipe_id") or entry["recipe_id"] != p.get("recipe_id") or name not in recipe_stock(data, entry):
+            raise ValueError("No matching stock item for this meal")
+        used = entry.setdefault("stock_used", {})
+        if name in used:
+            raise ValueError("Stock already recorded for this meal; use stock management to correct")
+        record = stock_record(data, name)
+        mode = p["mode"]
+        if mode == "empty":
+            record["quantity"] = 0
+        elif mode == "use":
+            amount = integer(p.get("amount", 1), 1, 10000)
+            if record["quantity"] is None:
+                raise ValueError("Count the stock first, or mark it empty")
+            record["quantity"] = integer(record["quantity"] - amount, 0, 10000)
+        else:
+            raise ValueError("Unknown stock use mode")
+        data.setdefault("stock", {})[name] = record
+        used[name] = {"mode": mode, "remaining": record["quantity"]}
     elif operation == "set_preferences":
         if not isinstance(p["preferences"], dict):
             raise ValueError("Preferences must be an object")
@@ -200,6 +275,9 @@ def snapshot(data, today, after_dinner=False):
                 "recipe_url": r.get("recipe_url"), "requires_registration": rid is not None,
                 "prep": [{"kind": field, "item": item, "done": item in entry.get(field + "_done", [])}
                          for field in ("thaw_items", "pantry_items") for item in entry.get(field, [])],
+                "stock_items": [{"name": name, **stock_record(data, name),
+                                 "recorded": name in entry.get("stock_used", {})}
+                                for name in recipe_stock(data, entry)],
                 "done": when in data["history"]}
 
     freezer = [
@@ -209,8 +287,7 @@ def snapshot(data, today, after_dinner=False):
     freezer.sort(key=lambda x: (x["quality_date"], x["frozen_on"], x["batch_id"]))
     limit = (d + timedelta(days=14)).isoformat()
     preferences = data.get("preferences", {})
-    stock = {name: "unknown" for name in preferences.get("standard_pantry", []) if isinstance(name, str)}
-    stock.update(data.get("stock", {}))
+    stock = {name: stock_record(data, name) for name in stock_names(data)}
     favorites = list(dict.fromkeys([*stock, *[x for x in preferences.get("shopping_favorites", []) if isinstance(x, str)]]))
     return {"stock": stock, "shopping_favorites": favorites, "today": planned(today), "tomorrow": planned((d + timedelta(days=1)).isoformat()),
             "week": [planned((monday + timedelta(days=i)).isoformat()) for i in range(7)],

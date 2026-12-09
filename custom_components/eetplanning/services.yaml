@@ -3,7 +3,7 @@ get_data:
   description: Return all recipes, planned dates, freezer batches, history and preferences.
 upsert_recipe:
   name: Save recipe
-  description: "Payload: recipe_id, name, category, ingredients (list of strings), rating (1–5 or null), recipe_url (optional HTTP(S) link or null), notes. Existing unspecified fields are retained."
+  description: "Payload: recipe_id, name, category, ingredients (list of strings), rating (1–5 or null), recipe_url (optional HTTP(S) link or null), stock_items (list of exact stock product names), notes. Existing unspecified fields are retained."
   fields:
     payload:
       required: true
@@ -58,8 +58,24 @@ set_prep_task:
       selector:
         object:
 set_stock:
-  name: Set pantry status
-  description: "Payload: name, status (unknown, stocked, low, out). Does not automatically modify the shopping list."
+  name: Set pantry quantity
+  description: "Payload: name, quantity (integer 0–10000 or null if unknown), optional unit and minimum. Absolute counted quantity."
+  fields:
+    payload:
+      required: true
+      selector:
+        object:
+adjust_stock:
+  name: Adjust pantry quantity
+  description: "Payload: name, delta (signed integer). Requires known stock count. Never goes below zero."
+  fields:
+    payload:
+      required: true
+      selector:
+        object:
+record_stock_use:
+  name: Record meal stock usage
+  description: "Payload: date, recipe_id, name, mode (use or empty), optional amount (default 1). Once per product per meal. Does not automatically modify shopping list."
   fields:
     payload:
       required: true
