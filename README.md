@@ -1,12 +1,12 @@
 # Eetplanning for Home Assistant
 
-Early development version 0.1.7. Local recipes, ratings, date-based meal planning and freezer batches with a compact Lovelace card. No cloud API or personal data in this repository.
+Early development version 0.1.8. Local recipes, ratings, date-based meal planning and freezer batches with a compact Lovelace card. No cloud API or personal data in this repository.
 
 ## Installation (development preview)
 
 1. Back up Home Assistant. In HACS add this repository as a custom repository, category **Integration**; download the default branch. Alternatively copy the `custom_components/eetplanning` folder into your HA configuration.
 2. Restart HA at a convenient time. Settings > Devices & services > Add integration > Eetplanning.
-3. In Settings > Dashboards > Resources (advanced mode), add `/eetplanning/eetplanning-card.js?v=0.1.7` as JavaScript module.
+3. In Settings > Dashboards > Resources (advanced mode), add `/eetplanning/eetplanning-card.js?v=0.1.8` as JavaScript module.
 4. Add a manual card to an existing dashboard:
 
 ```yaml
@@ -69,3 +69,7 @@ The Today stock shortcut and the Shopping stock manager open the same native mod
 ### Stock popup modes
 
 Pakken is the compact default: tap a product tile to subtract one unit, with zero and unknown counts disabled. Beheren shows plus/minus, direct count correction, product creation and shopping shortcuts. Dit gerecht keeps the meal-specific once-per-product registration and the explicit empty action. All modes use the same local inventory. The Shopping stock manager opens directly in Beheren. Category buttons are 64 px square and compact grids use a 100 px minimum tile width.
+
+### Fixed popup dimensions
+
+Inventory and shopping popups use a fixed height of up to 640 px, constrained to the available viewport with 12 px margins. The header, category controls, search and footer remain stationary while the product area scrolls. Scroll position is retained when quantities or list states update and reset when switching category or mode. Compact product tiles have fixed heights so changes in quantity or shopping status do not shift their neighbors. Very short viewports use a scrollable body to keep all controls accessible.

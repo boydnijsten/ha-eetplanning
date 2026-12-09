@@ -269,6 +269,11 @@ class EetplanningCard extends HTMLElement {
   renderPopup(dialog,a) {
     const oldBody=dialog.querySelector(".popup-body");
     const scroll=oldBody?.scrollTop||0;
+    const oldResults=dialog.querySelector(".popup-results");
+    const resultsScroll=oldResults?.scrollTop||0;
+    const viewKey=[this.popup,this.popupMode,this.stockCategory,this.stockEditor?.name||""].join("|");
+    const sameView=dialog.dataset.viewKey===viewKey;
+    dialog.dataset.viewKey=viewKey;
     const oldCategories=dialog.querySelector(".category-row");
     const categoryScroll=oldCategories?.scrollLeft||0;
     const active=this.shadowRoot.activeElement;
@@ -280,10 +285,13 @@ class EetplanningCard extends HTMLElement {
     close.setAttribute("aria-label","Popup sluiten");
     header.append(this.node("div",title,"title spacer"),close);
     const body=this.node("div",undefined,"popup-body");
-    if(this.error) body.append(this.node("div",this.error,"warn"));
-    if(this.shoppingError) body.append(this.node("div","Boodschappen: "+this.shoppingError,"small"));
+    const status=this.node("div",this.error||(this.shoppingError?"Boodschappen: "+this.shoppingError:""),"popup-status warn");
+    status.setAttribute("role","status");
+    body.append(status);
     if(this.popup==="stock"&&this.stockEditor) {
-      this.renderStockEditor(body);
+      const editor=this.node("div",undefined,"popup-results");
+      this.renderStockEditor(editor);
+      body.append(editor);
     } else {
       const t=a.today||{};
       const mealItems=!t.done?(t.stock_items||[]):[];
@@ -309,8 +317,9 @@ class EetplanningCard extends HTMLElement {
       this.popupCategoryBar(body,groups);
       const search=this.node("input",undefined,"full");search.placeholder="Zoek product…";search.value=this.stockQuery;
       search.setAttribute("aria-label","Zoek product");
-      const results=this.node("div");body.append(search,results);
+      const results=this.node("div",undefined,"popup-results");body.append(search,results);
       const update=()=>{
+        const position=results.scrollTop;
         results.replaceChildren();let found=false;
         for(const [category,items] of groups) {
           if(this.stockCategory!=="Alle"&&this.stockCategory!==category) continue;
@@ -326,15 +335,16 @@ class EetplanningCard extends HTMLElement {
               const b=this.button("",()=>this.addShopping(name),listed||this.shoppingLoading||!this.shoppingItems,"product-tile shopping-tile");
               b.style.setProperty("--cat",this.categoryMeta(category)[1]);
               b.append(this.icon(listed?"check-circle":"plus-circle-outline"),this.node("span",name,"product-name"));
-              if(listed) b.append(this.node("span","Op lijst","small"));
+              b.append(this.node("span",listed?"Op lijst":"Toevoegen","small shopping-status"));
               grid.append(b);
             }
           }
           results.append(grid);
         }
         if(!found) results.append(this.node("div","Geen producten gevonden","small"));
+        results.scrollTop=position;
       };
-      search.addEventListener("input",()=>{this.stockQuery=search.value;update();});update();
+      search.addEventListener("input",()=>{this.stockQuery=search.value;update();results.scrollTop=0;});update();
       if(this.popup==="shopping"||this.popupMode==="manage") {
         const addRow=this.node("div",undefined,"row");
         const input=this.node("input",undefined,"spacer");
@@ -359,7 +369,9 @@ class EetplanningCard extends HTMLElement {
     const footer=this.node("div",undefined,"popup-footer");
     footer.append(this.button("Gereed",()=>this.closePopup(),false,"primary full"));
     dialog.replaceChildren(header,body,footer);
-    body.scrollTop=scroll;
+    body.scrollTop=sameView?scroll:0;
+    const newResults=dialog.querySelector(".popup-results");
+    if(newResults) newResults.scrollTop=sameView?resultsScroll:0;
     const newCategories=dialog.querySelector(".category-row");
     if(newCategories) newCategories.scrollLeft=categoryScroll;
     if(focused) {
@@ -470,12 +482,18 @@ class EetplanningCard extends HTMLElement {
       .freezer-link ha-icon{--mdc-icon-size:18px}
       .chips{display:flex;flex-wrap:wrap;gap:4px;margin:6px 0}
       .chip{font-size:12px}
-      .eet-popup{padding:0;border:1px solid var(--divider-color);border-radius:var(--ha-card-border-radius,16px);color:var(--primary-text-color);background:var(--ha-card-background,var(--card-background-color,#fff));width:min(720px,calc(100vw - 24px));max-width:calc(100vw - 24px);max-height:calc(100vh - 24px);max-height:calc(100dvh - 24px);box-sizing:border-box;overflow:hidden}
+      .eet-popup{padding:0;border:1px solid var(--divider-color);border-radius:var(--ha-card-border-radius,16px);color:var(--primary-text-color);background:var(--ha-card-background,var(--card-background-color,#fff));width:min(720px,calc(100vw - 24px));max-width:calc(100vw - 24px);height:min(640px,calc(100vh - 24px));height:min(640px,calc(100dvh - 24px));max-height:calc(100vh - 24px);max-height:calc(100dvh - 24px);box-sizing:border-box;overflow:hidden}
       .eet-popup[open]{display:flex;flex-direction:column}
       .eet-popup::backdrop{background:rgba(0,0,0,.50)}
       .popup-header,.popup-footer{padding:10px 16px;flex-shrink:0}
       .popup-header{display:flex;align-items:center;gap:8px;border-bottom:1px solid var(--divider-color)}
-      .popup-body{padding:12px 16px;overflow:auto;min-height:0;overscroll-behavior:contain}
+      .popup-body{padding:8px 16px 12px;flex:1;display:flex;flex-direction:column;overflow:hidden;min-height:0;overscroll-behavior:contain}
+      .popup-body > :not(.popup-results){flex-shrink:0}
+      .popup-body > .small{min-height:18px;line-height:18px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+      .popup-status{height:18px;line-height:18px;font-size:12px;overflow:auto;white-space:nowrap;scrollbar-width:none}
+      .popup-results{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable;padding:0 2px 6px}
+      .popup-results > .shopping-group:first-child{margin-top:4px}
+      @media(max-height:440px){.popup-body{overflow:auto;display:block}.popup-results{overflow:visible}.popup-body > .small{white-space:normal}}
       .popup-footer{border-top:1px solid var(--divider-color)}
       .popup-footer .full{margin-top:0}
       .category-row{display:flex;gap:8px;overflow-x:auto;padding:5px 1px 9px;margin:6px 0;scrollbar-width:thin}
@@ -487,7 +505,7 @@ class EetplanningCard extends HTMLElement {
       .product-grid.manage-grid{grid-template-columns:repeat(auto-fill,minmax(min(146px,100%),1fr))}
       .product-tile{box-sizing:border-box;border:1px solid var(--divider-color);border-top:3px solid var(--cat);background:var(--secondary-background-color);background:color-mix(in srgb,var(--cat) 8%,var(--card-background-color));border-radius:12px;padding:10px;display:flex;flex-direction:column;gap:5px;min-width:0}
       .product-name{font-weight:600;font-size:13px;overflow-wrap:anywhere}
-      .take-tile{min-height:84px;align-items:center;justify-content:center;text-align:center;padding:6px;gap:2px;touch-action:manipulation}
+      .take-tile{height:88px;min-height:88px;align-items:center;justify-content:center;text-align:center;padding:6px;gap:2px;touch-action:manipulation}
       .take-tile:active:not(:disabled){background:color-mix(in srgb,var(--cat) 32%,var(--card-background-color));transform:scale(.97)}
       .take-tile.empty{opacity:.55}
       .take-count{font-size:22px;line-height:1.15;font-variant-numeric:tabular-nums}
@@ -495,8 +513,10 @@ class EetplanningCard extends HTMLElement {
       .tile-actions button{background:var(--card-background-color);min-width:44px}
       .tile-links{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:2px}
       .tile-links button{font-size:12px;min-height:36px}
-      .shopping-tile{min-height:76px;align-items:center;justify-content:center;text-align:center;padding:6px;gap:3px;touch-action:manipulation}
-      .shopping-tile ha-icon{color:var(--cat);--mdc-icon-size:22px}
+      .shopping-tile{height:92px;min-height:92px;align-items:center;justify-content:center;text-align:center;padding:6px;gap:3px;touch-action:manipulation}
+      .shopping-tile ha-icon{color:var(--cat);--mdc-icon-size:22px;flex-shrink:0}
+      .take-tile .product-name,.shopping-tile .product-name{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;line-height:1.2}
+      .take-tile .small,.shopping-status{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;flex-shrink:0}
       input,select{font:inherit;color:var(--primary-text-color);background:var(--secondary-background-color);border:1px solid var(--divider-color);border-radius:8px;padding:8px;min-height:40px;box-sizing:border-box;max-width:100%}
     `;
     const card=this.node("ha-card");
