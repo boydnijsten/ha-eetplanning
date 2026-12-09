@@ -256,7 +256,46 @@ class EetplanningCard extends HTMLElement {
     }
     body.append(row);
   }
+  popupManageRow(name,record,category) {
+    const q=record.quantity,step=record.step??1,pack=record.package_size??1;
+    const fmt=n=>Number(n).toLocaleString("nl-NL",{maximumFractionDigits:3,useGrouping:false});
+    const line=this.node("div",undefined,"stock-manage-row");
+    line.dataset.key=name;
+    line.style.setProperty("--cat",this.categoryMeta(category)[1]);
+    const main=this.node("div",undefined,"stock-manage-main");
+    const label=this.node("div",undefined,"stock-manage-label");
+    const product=this.node("div",name,"stock-manage-name");product.title=name;
+    const detail=this.node("div",record.unit+" · stap "+fmt(step)+" · min. "+fmt(record.minimum),"small");
+    detail.title=detail.textContent;
+    label.append(product,detail);
+    const amount=this.node("div",undefined,"stock-manage-amount");
+    amount.append(this.node("strong",q==null?"?":fmt(q),"stock-manage-number"),
+      this.node("span",q==null?"Nog tellen":q===0?"Op":record.unit,"small"));
+    const controls=this.node("div",undefined,"stock-manage-controls");
+    const minus=this.button("−",()=>this.call("adjust_stock",{name,steps:-1}),q==null||q<step,"step");
+    const plus=this.button("+",()=>this.call("adjust_stock",{name,steps:1}),q==null||q+step>1000000,"step");
+    const settings=this.button("",()=>this.editStock(name,record),false,"step");
+    settings.append(this.icon("cog-outline"));
+    minus.setAttribute("aria-label","Verlaag "+name+" met "+fmt(step));
+    plus.setAttribute("aria-label","Verhoog "+name+" met "+fmt(step));
+    settings.setAttribute("aria-label","Instellingen "+name);
+    controls.append(minus,plus,settings);main.append(label,amount,controls);
+    const extra=this.node("div",undefined,"stock-manage-extra");
+    const price=record.unit_price==null?"":"€ "+fmt(record.unit_price)+"/"+record.comparison_unit;
+    const status=q==null?"Nog tellen":q<=record.minimum?"Aanvullen":"";
+    extra.append(this.node("span",[status,price].filter(Boolean).join(" · "),"small spacer"));
+    if(pack!==step) {
+      const addPack=this.button("+"+fmt(pack)+" ("+(record.package_unit||"verpakking")+")",()=>this.call("adjust_stock",{name,packages:1}),q==null||q+pack>1000000,"back");
+      addPack.title="Voeg één verpakking toe";extra.append(addPack);
+    }
+    const listed=this.onList(name);
+    const shopping=this.button(listed?"✓ Op lijst":"+ Boodschappen",()=>this.addShopping(name),q==null||q>record.minimum||listed||this.shoppingLoading||!this.shoppingItems,"back");
+    shopping.style.visibility=q!=null&&q<=record.minimum?"visible":"hidden";
+    extra.append(shopping);
+    line.append(main,extra);return line;
+  }
   popupStockTile(name,record,category,t,isMeal) {
+    if(this.popupMode==="manage") return this.popupManageRow(name,record,category);
     const q=record.quantity;
     const step=record.step??1,pack=record.package_size??1;
     const fmt=n=>Number(n).toLocaleString("nl-NL",{maximumFractionDigits:3,useGrouping:false});
@@ -406,7 +445,8 @@ class EetplanningCard extends HTMLElement {
       const update=()=>{
         const position=results.scrollTop;
         results.replaceChildren();let found=false;
-        const grid=this.node("div",undefined,"product-grid"+(this.popup==="stock"&&this.popupMode!=="all"?" manage-grid":""));
+        const managing=this.popup==="stock"&&this.popupMode==="manage";
+        const grid=this.node("div",undefined,managing?"stock-manage-list":"product-grid"+(this.popup==="stock"&&this.popupMode!=="all"?" manage-grid":""));
         for(const [category,items] of groups) {
           if(this.stockCategory!=="Alle"&&this.stockCategory!==category) continue;
           const matches=items.filter(([name])=>name.toLocaleLowerCase("nl").includes(this.stockQuery.toLocaleLowerCase("nl")));
@@ -628,6 +668,21 @@ class EetplanningCard extends HTMLElement {
       .take-tile:active:not(:disabled){background:color-mix(in srgb,var(--cat) 32%,var(--card-background-color))}
       .take-tile.empty{opacity:.55}
       .take-count{font-size:22px;line-height:1.15;font-variant-numeric:tabular-nums}
+      .stock-manage-list{display:flex;flex-direction:column;gap:5px;margin:4px 0}
+      .stock-manage-row{box-sizing:border-box;height:88px;flex:0 0 88px;border:1px solid var(--divider-color);border-inline-start:4px solid var(--cat);border-radius:8px;padding:5px 8px;overflow:hidden;background:var(--card-background-color);background:color-mix(in srgb,var(--cat) 5%,var(--card-background-color))}
+      .stock-manage-main{display:grid;grid-template-columns:minmax(0,1fr) minmax(48px,72px) 118px;align-items:center;gap:6px;height:44px}
+      .stock-manage-label{min-width:0}
+      .stock-manage-name{font-weight:600;font-size:13px;line-height:18px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+      .stock-manage-label .small,.stock-manage-amount .small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:11px;line-height:15px}
+      .stock-manage-amount{text-align:center;min-width:0}
+      .stock-manage-number{display:block;font-size:19px;line-height:23px;font-variant-numeric:tabular-nums}
+      .stock-manage-controls{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px}
+      .stock-manage-controls button{min-width:0;width:100%;height:38px;min-height:38px;padding:0;border-radius:8px}
+      .stock-manage-controls ha-icon{--mdc-icon-size:19px}
+      .stock-manage-extra{display:flex;align-items:center;justify-content:flex-end;gap:4px;height:29px;overflow:hidden}
+      .stock-manage-extra .small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:11px}
+      .stock-manage-extra button{min-height:28px;height:28px;font-size:11px;padding:2px 4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:45%}
+      @media(max-width:400px){.stock-manage-row{padding-inline:5px}.stock-manage-main{grid-template-columns:minmax(0,1fr) 46px 108px;gap:4px}.stock-manage-extra{gap:2px}}
       .manage-tile{height:164px;overflow:hidden;padding:6px;gap:2px}
       .manage-tile > .count{font-size:20px;line-height:23px;flex-shrink:0}
       .tile-actions.three-controls{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px;width:100%;margin:0;flex-shrink:0}

@@ -1,6 +1,6 @@
 # Eetplanning for Home Assistant
 
-Early development version 0.1.13. Local recipes, ratings, date-based meal planning and freezer batches with a compact Lovelace card. No cloud API or personal data in this repository.
+Early development version 0.1.14. Local recipes, ratings, date-based meal planning and freezer batches with a compact Lovelace card. No cloud API or personal data in this repository.
 
 ## Installation (development preview)
 
@@ -93,3 +93,7 @@ Stock is tracked in base units, including decimal quantities (up to three decima
 ### Compact grid layout
 
 All categories share a single continuous product grid; colors identify categories without separate rows. The three management controls use an explicitly scoped three-column grid, with fixed name and count areas. Popup chrome is compact and the fixed height is up to 720 px, allowing more room for products. Verify on the installed browser and wall display.
+
+### Stock management list
+
+Beheren uses compact fixed-height rows with a category accent, product and unit details, current quantity, minus/plus/settings controls, and optional pack and shopping actions. Pakken, Dit gerecht and shopping shortcuts retain their tile grids. Category filters, search and undo remain available.
