@@ -1,4 +1,4 @@
-const EETPLANNING_CARD_VERSION = "0.2.6";
+const EETPLANNING_CARD_VERSION = "0.2.7";
 const STORAGE_LOCATIONS=["Kelder","Keuken","Koelkast","Vriezer"];
 const STOCK_UNITS = ["stuk","fles","blik","pot","zak","pak","pakje","bakje","rol","doos","bol","tablet","verpakking","kg","g","liter","ml"];
 const PACK_UNITS = ["stuk","fles","blik","pot","zak","pak","rol","doos","verpakking","sixpack","multipack","tray","krat","bundel"];
@@ -104,7 +104,7 @@ class EetplanningCard extends HTMLElement {
     this.newItem="";
     this.stockQuery="";
     this.stockCategory="Alle";
-    this.stockLocation="Alle";this.countDraft=new Map();this.countConfirmed=new Set();
+    this.stockLocation="Alle";this.countDraft=new Map();this.countConfirmed=new Map();
     this.cellarObservation=null;this.autoCellar=false;this.cellarTimer=null;
   }
   disconnectedCallback(){this.stopCellarTimer();this.cellarObservation=null;}
@@ -564,7 +564,7 @@ class EetplanningCard extends HTMLElement {
     this.openPopup("stock","all","Kelder",true);
   }
   openPopup(kind,mode="all",location="Alle",automatic=false) {
-    this.stopCellarTimer();this.autoCellar=automatic;this.stockLocation=location;this.countDraft=new Map();this.countConfirmed=new Set();
+    this.stopCellarTimer();this.autoCellar=automatic;this.stockLocation=location;this.countDraft=new Map();this.countConfirmed=new Map();
     this.popup=kind==="library"?"stock":kind;this.popupMode=kind==="library"?"manage":mode;this.manageView=kind==="library"?"products":"stock";this.stockQuery="";this.stockCategory="Alle";
     this.stockEditor=null;this.productEditor=null;this.libraryAdd=null;this.deleteConfirm=null;this.popupName="";this.error="";
     this.freezerSession=new Map();this.render();if(kind!=="freezer") this.loadShopping();this.touchCellar();
@@ -591,27 +591,36 @@ class EetplanningCard extends HTMLElement {
     this.popupMode=mode;this.manageView="stock";this.stockEditor=null;this.productEditor=null;this.libraryAdd=null;
     this.stockQuery="";this.stockCategory="Alle";this.error="";this.render();
   }
+  countIsConfirmed(name,record){
+    const confirmed=this.countConfirmed.get(name);
+    if(!confirmed)return false;
+    if(confirmed.quantity!==record.quantity||confirmed.unit!==record.unit){this.countConfirmed.delete(name);return false;}
+    return true;
+  }
   countRow(name,record,category){
     const row=this.node("div",undefined,"count-row");row.dataset.key=name;
     const label=this.node("div",undefined,"spacer");
-    const checked=this.countConfirmed.has(name);
+    const checked=this.countIsConfirmed(name,record);
     label.append(this.node("strong",name),this.node("div",category+" · "+(record.quantity==null?"Onbekend":"Geregistreerd: "+stockFmt(record.quantity)+" "+record.unit),"small"));
     const input=this.node("input");input.type="number";input.min="0";input.max="1000000";input.step="0.001";input.inputMode="decimal";input.disabled=this.busy;
-    input.setAttribute("aria-label","Getelde voorraad "+name);input.value=this.countDraft.get(name)??record.quantity??"";
-    const save=this.button(checked?"✓":"Bevestig",()=>this.confirmCount(name),false,"back count-save"+(checked?" counted":""));
+    input.setAttribute("aria-label","Getelde voorraad "+name);input.value=this.countDraft.get(name)?.value??record.quantity??"";
+    const save=this.button(checked?"✓":"Bevestig",()=>this.confirmCount(name,record),false,"back count-save"+(checked?" counted":""));
     save.setAttribute("aria-label","Bevestig getelde voorraad "+name);
-    input.oninput=ev=>{this.countDraft.set(name,ev.currentTarget.value);this.countConfirmed.delete(name);save.textContent="Bevestig";save.classList.remove("counted");};
+    input.oninput=ev=>{const previous=this.countDraft.get(name);this.countDraft.set(name,{value:ev.currentTarget.value,quantity:previous?previous.quantity:record.quantity,unit:previous?previous.unit:record.unit});this.countConfirmed.delete(name);const live=ev.currentTarget.closest(".count-row")?.querySelector(".count-save");if(live){live.textContent="Bevestig";live.classList.remove("counted");}};
     row.append(label,input,this.node("span",record.unit,"small"),save);return row;
   }
-  async confirmCount(name){
+  async confirmCount(name,displayed){
     if(this.busy)return;
     const r=this._state?.attributes?.stock?.[name];if(!r)return;
-    const raw=this.countDraft.get(name)??r.quantity??"";
+    const draft=this.countDraft.get(name);
+    const expected=draft||displayed;
+    if(expected.quantity!==r.quantity||expected.unit!==r.unit){this.countDraft.delete(name);this.countConfirmed.delete(name);this.error="Voorraad gewijzigd op een ander scherm. Tel "+name+" opnieuw.";this.render();return;}
+    const raw=draft?.value??r.quantity??"";
     const n=Number(raw);
     if(String(raw).trim()===""||!Number.isFinite(n)||n<0||n>1000000||Math.abs(n*1000-Math.round(n*1000))>0.00001){this.error="Vul een geldige hoeveelheid in voor "+name;this.render();return;}
-    if(n===r.quantity){this.countDraft.delete(name);this.countConfirmed.add(name);this.error="";this.render();return;}
-    if(await this.call("set_stock",{name,quantity:n,expected_quantity:r.quantity,expected_unit:r.unit})){
-      this.countDraft.delete(name);this.countConfirmed.add(name);this.render();
+    if(n===r.quantity){this.countDraft.delete(name);this.countConfirmed.set(name,{quantity:n,unit:r.unit});this.error="";this.render();return;}
+    if(await this.call("set_stock",{name,quantity:n,expected_quantity:expected.quantity,expected_unit:expected.unit})){
+      this.countDraft.delete(name);this.countConfirmed.set(name,{quantity:n,unit:r.unit});this.render();
     }
   }
   popupCategoryBar(body,groups) {
@@ -949,8 +958,8 @@ class EetplanningCard extends HTMLElement {
         if(this.popupMode==="all") groups=groups.map(([category,items])=>[category,items.filter(([,record])=>record.quantity!==0)]).filter(([,items])=>items.length);
         if(!isMeal){this.locationBar(body);groups=groups.map(([category,items])=>[category,items.filter(([,record])=>this.locationMatches(record))]).filter(([,items])=>items.length);}
         if(this.popupMode==="count"){
-          const names=groups.flatMap(([,items])=>items.map(([name])=>name));
-          body.append(this.node("div",names.filter(n=>this.countConfirmed.has(n)).length+" van "+names.length+" gecontroleerd op deze locatie","small"));
+          const records=groups.flatMap(([,items])=>items);
+          body.append(this.node("div",records.filter(([n,r])=>this.countIsConfirmed(n,r)).length+" van "+records.length+" gecontroleerd op deze locatie","small"));
         }
       } else {
         const favorites=new Set(a.shopping_favorites||[]);
