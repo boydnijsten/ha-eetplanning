@@ -20,7 +20,7 @@ jobs:
       - run: node --check custom_components/eetplanning/eetplanning-card.js
   release:
     needs: test
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && startsWith(github.event.head_commit.message, 'Release v')))
     runs-on: ubuntu-latest
     permissions:
       contents: write

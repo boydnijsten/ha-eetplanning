@@ -249,6 +249,8 @@ External clients can use the Home Assistant actions to manage recipes, plans, in
 
 ## Development
 
+Changes can be committed and tested on `main` without publishing a release. Bundle improvements until a release is explicitly approved. To publish, update the manifest and frontend version together, write a concise Dutch summary of the entire bundle in `release-notes/<version>.md`, and commit with a message starting with `Release v<version>` (or manually run the workflow on `main`). The workflow publishes only after all checks pass; existing release tags are never moved. Ordinary commits do not publish Marketplace updates.
+
 Run the standalone model tests:
 
 ```sh
