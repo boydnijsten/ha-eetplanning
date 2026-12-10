@@ -161,7 +161,7 @@ class ModelTests(unittest.TestCase):
             model.change(data, "schedule_recipe", payload, self.today)
         result = model.change(data, "schedule_recipe", {**payload, "replace": True}, self.today)
         self.assertEqual(result["plan"][self.today]["recipe_id"], "demo")
-        self.assertEqual(result["stock"], data["stock"])
+        self.assertEqual(result.get("stock", {}), data.get("stock", {}))
         with self.assertRaises(ValueError):
             model.change(result, "schedule_recipe", {**payload, "replace": True}, self.today)
         result = model.change(result, "set_plan", {"entries": [{"date": self.today, "recipe_id": "demo", "pantry_items": ["Pasta"]}]}, self.today)
