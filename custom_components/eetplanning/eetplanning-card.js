@@ -1,4 +1,4 @@
-const EETPLANNING_CARD_VERSION = "0.3.4";
+const EETPLANNING_CARD_VERSION = "0.3.5";
 const RECIPE_RATING_FILTERS=[["","Alle beoordelingen"],["5","5 sterren"],["4","4+ sterren"],["3","3+ sterren"],["2","2+ sterren"],["1","1+ sterren"],["unrated","Nog niet beoordeeld"]];
 function recipeRatingMatches(rating,filter){
   if(!filter)return true;
@@ -615,7 +615,7 @@ class EetplanningCard extends HTMLElement {
     list.replaceChildren();
     const q=(this.recipeQuery||"").toLocaleLowerCase("nl");
     const catalog=(a.recipe_catalog||[]).filter(r=>[r.name,r.category].filter(Boolean).join(" ").toLocaleLowerCase("nl").includes(q)&&(!this.recipeCategory||r.category===this.recipeCategory)&&recipeRatingMatches(r.rating,this.recipeRating)).sort((a,b)=>a.name.localeCompare(b.name,"nl"));
-    list.append(this.node("div",catalog.length+" gerechten","small"));
+    list.append(this.node("div",catalog.length+" gerechten","small recipe-list-count"));
     for(const r of catalog){
       const row=this.node("div",undefined,"recipe-library-line");row.dataset.key=r.recipe_id;
       const button=this.button("",()=>this.openRecipe(r.recipe_id,!this.libraryCard),false,"recipe-catalog-row");
@@ -1438,7 +1438,9 @@ class EetplanningCard extends HTMLElement {
       .delete-confirm{display:flex;flex-direction:column;gap:12px;padding:12px}
       .location-bar{display:flex;gap:4px;overflow-x:auto;flex-shrink:0;padding:2px 0 4px;scrollbar-width:thin}
       .location-bar button{flex:1 0 auto;min-width:0;padding:7px 8px;font-size:12px}.location-bar button.active{background:var(--primary-color);color:var(--text-primary-color,#fff)}
-      .recipe-catalog{display:flex;flex-direction:column;gap:8px}.recipe-filters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}.recipe-filters input{grid-column:1/-1;width:100%}.recipe-filters select{min-width:0;width:100%}.recipe-list{display:flex;flex-direction:column;gap:4px}.recipe-library-line{display:flex;align-items:stretch;gap:4px}.recipe-library-line .recipe-catalog-row{flex:1;min-width:0}.recipe-plan-icon{width:44px;min-width:44px;padding:4px}.recipe-schedule{display:flex;flex-direction:column;gap:6px}.recipe-schedule input{width:100%}.recipe-schedule-notice{color:var(--success-color,#278846);font-weight:600}
+      .recipe-catalog{display:flex;flex-direction:column;gap:8px}.recipe-filters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}.recipe-filters input{grid-column:1/-1;width:100%}.recipe-filters select{min-width:0;width:100%}.recipe-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:6px;min-width:0}.recipe-list-count{grid-column:1/-1}.recipe-catalog{container-type:inline-size;min-width:0}.recipe-filters input,.recipe-filters select{box-sizing:border-box;min-width:0}.recipe-library-line{min-width:0}.recipe-library-line .rating-summary{flex-shrink:0;max-width:100%;margin:0}.recipe-library-line .rating-summary .small{display:none}.recipe-library-line .rating-stars{font-size:14px;letter-spacing:0}.recipe-library-line .recipe-catalog-row>.spacer{flex:1 1 130px}.recipe-library-line .recipe-catalog-row{flex-wrap:wrap;justify-content:space-between}.recipe-library-line .recipe-catalog-row>ha-icon{display:none}
+      @container (min-width:686px){.recipe-filters{grid-template-columns:minmax(0,2fr) minmax(0,1fr) minmax(0,1fr)}.recipe-filters input{grid-column:auto}.recipe-library-line{border:1px solid var(--divider-color);border-radius:8px;overflow:hidden}.recipe-library-line .recipe-catalog-row{border-bottom:0}.recipe-library-line .recipe-plan-icon{border-radius:0 7px 7px 0}}
+      @container (max-width:260px){.recipe-filters{grid-template-columns:minmax(0,1fr)}.recipe-library-line .recipe-catalog-row{padding:5px}.recipe-library-line .rating-stars{font-size:12px}}.recipe-library-line{display:flex;align-items:stretch;gap:4px}.recipe-library-line .recipe-catalog-row{flex:1;min-width:0}.recipe-plan-icon{width:44px;min-width:44px;padding:4px}.recipe-schedule{display:flex;flex-direction:column;gap:6px}.recipe-schedule input{width:100%}.recipe-schedule-notice{color:var(--success-color,#278846);font-weight:600}
       .recipe-stock-link{grid-column:1/-1;width:100%;min-width:0}.recipe-edit-row{border:1px solid var(--divider-color);border-radius:8px;padding:8px}.recipe-quantity-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}.recipe-quantity-fields input{min-width:0;width:100%;box-sizing:border-box}.recipe-quantity-fields label{grid-column:1/-1}.recipe-quantity-fields input[type=checkbox]{width:auto}.recipe-servings .step{flex-shrink:0}
       .recipe-open{flex-shrink:0;display:flex;align-items:center;justify-content:center;min-width:36px;padding:7px}.recipe-open span:empty{display:none}
       .recipe-results{display:flex;flex-direction:column;gap:12px}.recipe-section{border-top:1px solid var(--divider-color);padding:10px 0}.recipe-section h3{margin:0 0 8px;font-size:15px}.recipe-section ul,.recipe-section ol{margin:0;padding-inline-start:24px}.recipe-section li{padding:4px 0;white-space:pre-wrap;overflow-wrap:anywhere}.recipe-notes{white-space:pre-wrap;overflow-wrap:anywhere}
@@ -1641,6 +1643,7 @@ class EetplanningRecipesCard extends EetplanningCard {
   constructor(){super();this.libraryCard=true;}
   static getStubConfig(){return {entity:"sensor.eetplanning_vandaag"};}
   getCardSize(){return 5;}
+  getGridOptions(){return {columns:"full",rows:"auto"};}
 }
 if(!customElements.get("eetplanning-card")) customElements.define("eetplanning-card",EetplanningCard);
 if(!customElements.get("eetplanning-recipes-card")) customElements.define("eetplanning-recipes-card",EetplanningRecipesCard);
