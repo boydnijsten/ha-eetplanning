@@ -11,7 +11,15 @@ upsert_recipe:
         object:
 set_plan:
   name: Set meal plan
-  description: "Payload: entries list of objects with date and recipe_id, or date and label for eating elsewhere. Optional thaw_items and pantry_items lists, stock_amounts (object mapping article names to quantities), thaw_stock (object keyed by thaw item with name, amount and optional unit) per recipe day. Completed dates cannot be changed."
+  description: "Payload: entries list of objects with date and recipe_id, or date and label for eating elsewhere. Optional shopping_items (exact shopping list names required for this meal), thaw_items and pantry_items lists, stock_amounts (object mapping article names to quantities), thaw_stock (object keyed by thaw item with name, amount and optional unit) per recipe day. Completed dates cannot be changed."
+  fields:
+    payload:
+      required: true
+      selector:
+        object:
+swap_plan:
+  name: Swap two planned days
+  description: "Payload: first_date, second_date (distinct ISO dates from today onward), optional expected_first and expected_second (plan_identity objects or null). Atomically swaps complete plan entries, including preparation tasks, shopping references and proposed stock amounts. An empty day moves to the other date. Completed or already started meals cannot be swapped. Does not change inventory."
   fields:
     payload:
       required: true

@@ -43,6 +43,33 @@ class ModelTests(unittest.TestCase):
         self.assertEqual(result["stock"]["Cordon"]["quantity"], 400)
         self.assertEqual(result["freezer"]["meal-"+self.today]["portions"], 1)
 
+    def test_swap_plan_keeps_tasks_shopping_and_stock(self):
+        data = model.change(self.data, "set_stock", {"name": "Pasta", "quantity": 100, "unit": "g"}, self.today)
+        later = "2026-02-02"
+        data = model.change(data, "set_plan", {"entries": [{"date": self.today, "label": "Elsewhere"}, {"date": later, "recipe_id": "demo", "thaw_items": ["Take pasta"], "stock_amounts": {"Pasta": 200}, "shopping_items": ["Tomatoes"]}]}, self.today)
+        before = model.snapshot(data, self.today)
+        self.assertEqual(before["rolling_week"][2]["stock_shortages"][0]["required"], 200)
+        payload = {"first_date": self.today, "second_date": later, "expected_first": before["today"]["plan_identity"], "expected_second": before["rolling_week"][2]["plan_identity"]}
+        result = model.change(data, "swap_plan", payload, self.today)
+        self.assertEqual(result["stock"], data["stock"])
+        self.assertEqual(result["plan"][self.today], data["plan"][later])
+        self.assertEqual(result["plan"][later], data["plan"][self.today])
+        view = model.snapshot(result, self.today)["today"]
+        self.assertEqual(view["shopping_items"], ["Tomatoes"])
+        self.assertEqual(view["stock_shortages"][0]["quantity"], 100)
+        with self.assertRaises(ValueError):
+            model.change(result, "swap_plan", payload, self.today)
+        result = model.change(result, "set_prep_task", {"date": self.today, "recipe_id": "demo", "kind": "thaw_items", "item": "Take pasta", "done": True}, self.today)
+        with self.assertRaises(ValueError):
+            model.change(result, "swap_plan", {"first_date": self.today, "second_date": later}, self.today)
+
+    def test_swap_to_empty_day(self):
+        later = "2026-02-01"
+        data = model.change(self.data, "set_plan", {"entries": [{"date": later, "recipe_id": "demo"}]}, self.today)
+        result = model.change(data, "swap_plan", {"first_date": self.today, "second_date": later}, self.today)
+        self.assertNotIn(later, result["plan"])
+        self.assertEqual(result["plan"][self.today]["recipe_id"], "demo")
+
     def test_calendar_months(self):
         self.assertEqual(model.quality_date(self.today), "2026-04-30")
 

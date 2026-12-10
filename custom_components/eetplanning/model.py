@@ -429,6 +429,28 @@ def deduct_for_meal(data, entry, name, amount, expected=None, source=None):
         used[name].update(source)
 
 
+def plan_identity(entry):
+    if entry is None:
+        return None
+    return {"recipe_id": entry.get("recipe_id"), "label": entry.get("label")}
+
+
+def plan_started(entry):
+    return bool(entry and any(entry.get(k) for k in ("stock_used", "thaw_items_done", "pantry_items_done")))
+
+
+def meal_shortages(data, entry, amounts):
+    result = []
+    for name in recipe_stock(data, entry):
+        if name in entry.get("stock_used", {}) or name not in stock_names(data):
+            continue
+        r = stock_record(data, name)
+        required = amounts.get(name, r["step"])
+        if r["quantity"] is not None and r["quantity"] < required:
+            result.append({"name": name, "quantity": r["quantity"], "required": required, "unit": r["unit"]})
+    return result
+
+
 def recipe_stock(data, entry):
     recipe = data["recipes"].get(entry.get("recipe_id"), {})
     names = stock_names(data)
@@ -530,6 +552,10 @@ def change(current, operation, p, today):
                     entry[field] = items
                     completed = previous.get(field + "_done", []) if same_recipe else []
                     entry[field + "_done"] = [x for x in completed if x in items]
+                shopping = e.get("shopping_items", previous.get("shopping_items", []) if same_recipe else [])
+                if not isinstance(shopping, list) or len(shopping) > 50:
+                    raise ValueError("shopping_items must be a list of up to 50 exact shopping list names")
+                entry["shopping_items"] = list(dict.fromkeys(string(x, 200) for x in shopping))
                 entry["stock_used"] = previous.get("stock_used", {}) if same_recipe else {}
                 entry["stock_amounts"] = stock_amounts(e.get("stock_amounts", previous.get("stock_amounts", {}) if same_recipe else {}))
                 old_links = previous.get("thaw_stock", {}) if same_recipe else {}
@@ -543,6 +569,26 @@ def change(current, operation, p, today):
                 data["plan"][d] = entry
             else:
                 data["plan"][d] = {"recipe_id": None, "label": string(e["label"])}
+    elif operation == "swap_plan":
+        first, second = day(p["first_date"]), day(p["second_date"])
+        if first == second or min(first, second) < today:
+            raise ValueError("Choose two different dates from today onwards")
+        if first in data["history"] or second in data["history"]:
+            raise ValueError("A completed meal cannot be moved")
+        a, b = data["plan"].get(first), data["plan"].get(second)
+        if a is None and b is None:
+            raise ValueError("Neither date has a meal")
+        if "expected_first" in p and p["expected_first"] != plan_identity(a):
+            raise ValueError("Planning changed; refresh")
+        if "expected_second" in p and p["expected_second"] != plan_identity(b):
+            raise ValueError("Planning changed; refresh")
+        if plan_started(a) or plan_started(b):
+            raise ValueError("Preparation or stock deductions already recorded; review before moving")
+        for date_key, entry in ((first, b), (second, a)):
+            if entry is None:
+                data["plan"].pop(date_key, None)
+            else:
+                data["plan"][date_key] = entry
     elif operation == "finish_meal":
         d = day(p.get("date", today))
         if d > today:
@@ -770,12 +816,15 @@ def snapshot(data, today, after_dinner=False):
     def planned(when):
         entry = data["plan"].get(when)
         if not entry:
-            return {"date": when, "name": None, "recipe_id": None, "done": False}
+            return {"date": when, "name": None, "recipe_id": None, "done": False, "plan_identity": None, "started": False, "shopping_items": [], "stock_shortages": []}
         rid = entry["recipe_id"]
         r = data["recipes"].get(rid, {})
         amounts = {**r.get("stock_amounts", {}), **entry.get("stock_amounts", {})}
         amounts.update({x["name"]: x["amount"] for x in entry.get("thaw_stock", {}).values() if x["name"] not in amounts})
         return {"date": when, "name": r.get("name") or entry["label"], "recipe_id": rid,
+                "plan_identity": plan_identity(entry), "started": plan_started(entry),
+                "shopping_items": entry.get("shopping_items", []),
+                "stock_shortages": [] if when in data["history"] else meal_shortages(data, entry, amounts),
                 "rating": r.get("rating"), "ingredients": r.get("ingredients", []),
                 "recipe_url": r.get("recipe_url"), "requires_registration": rid is not None,
                 "prep": [{"kind": field, "item": item, "done": item in entry.get(field + "_done", []),

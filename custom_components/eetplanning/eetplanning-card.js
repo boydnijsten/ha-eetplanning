@@ -1,4 +1,4 @@
-const EETPLANNING_CARD_VERSION = "0.2.3";
+const EETPLANNING_CARD_VERSION = "0.2.4";
 const STOCK_UNITS = ["stuk","fles","blik","pot","zak","pak","pakje","bakje","rol","doos","bol","tablet","verpakking","kg","g","liter","ml"];
 const PACK_UNITS = ["stuk","fles","blik","pot","zak","pak","rol","doos","verpakking","sixpack","multipack","tray","krat","bundel"];
 const COMPARISON_UNITS = ["stuk","kg","liter"];
@@ -120,7 +120,7 @@ class EetplanningCard extends HTMLElement {
     const shoppingState=value.states[this.config?.shopping_entity];
     const shoppingChanged=shoppingState!==this._shoppingState;
     this._shoppingState=shoppingState;
-    if(shoppingChanged && (this.tab==="shopping"||(this.popup&&this.popup!=="freezer")) && !this.busy) this.loadShopping();
+    if((shoppingChanged||this.shoppingItems===null)&&!this.shoppingLoading&&!this.busy&&shoppingState) this.loadShopping();
     if(state===this._state) { if(shoppingChanged && (this.tab==="shopping"||this.popup)) this.render(); return; }
     this._state=state;
     const t=state?.attributes?.today;
@@ -171,6 +171,66 @@ class EetplanningCard extends HTMLElement {
       a.append(this.icon("open-in-new"),this.node("span","Bekijk recept"));
       return a;
     } catch { return null; }
+  }
+  showSwap(source,today) {
+    if(this.busy||source.done||today.done||source.started||today.started||source.date<=today.date||!source.name)return;
+    this.swapSelection={first_date:today.date,second_date:source.date,expected_first:today.plan_identity,expected_second:source.plan_identity,todayName:today.name,sourceName:source.name};
+    this.error="";this.render();
+  }
+  bindLongPress(node,action) {
+    let timer=null,start=null;
+    const cancel=()=>{if(timer!==null)clearTimeout(timer);timer=null;start=null;};
+    node.addEventListener("pointerdown",e=>{
+      if(!e.isPrimary||e.button!==0||e.target.closest("button,a,input,select"))return;
+      cancel();start={x:e.clientX,y:e.clientY,id:e.pointerId};
+      timer=setTimeout(()=>{timer=null;start=null;if(node.isConnected&&!this.busy)action();},600);
+    });
+    node.addEventListener("pointermove",e=>{if(start&&(e.pointerId!==start.id||Math.hypot(e.clientX-start.x,e.clientY-start.y)>10))cancel();});
+    for(const event of ["pointerup","pointercancel","pointerleave","lostpointercapture"])node.addEventListener(event,cancel);
+    node.addEventListener("contextmenu",e=>{if(!e.target.closest("a,button"))e.preventDefault();});
+  }
+  async confirmSwap() {
+    const s=this.swapSelection;if(!s||this.busy)return;
+    const payload={first_date:s.first_date,second_date:s.second_date,expected_first:s.expected_first,expected_second:s.expected_second};
+    if(await this.call("swap_plan",payload)){this.swapSelection=null;this.resetForm();this.tab="today";this.render();}
+  }
+  mealMissing(t) {
+    if(!t||t.done||!t.recipe_id)return [];
+    const key=v=>String(v).trim().toLocaleLowerCase("nl");
+    const result=new Map();
+    for(const x of t.stock_shortages||[]){
+      result.set(key(x.name),{name:x.name,detail:"Voorraad "+stockFmt(x.quantity)+" / "+stockFmt(x.required)+" "+x.unit});
+    }
+    const names=new Set((t.shopping_items||[]).map(key));
+    if(!this.shoppingError&&Array.isArray(this.shoppingItems)){
+      for(const x of this.shoppingItems){
+        if(x.status==="completed"||!x.summary||!names.has(key(x.summary)))continue;
+        if(!result.has(key(x.summary)))result.set(key(x.summary),{name:x.summary,detail:"Nog op boodschappenlijst"});
+      }
+    }
+    return [...result.values()];
+  }
+  mealBasket(t,today) {
+    const missing=this.mealMissing(t);
+    if(!missing.length)return null;
+    const b=this.button("",()=>{this.mealAlertDate=this.mealAlertDate===t.date?null:t.date;this.render();},false,"meal-basket "+(t.date===today?"urgent":"upcoming"));
+    b.append(this.icon("basket-outline"),this.node("span",String(missing.length),"meal-basket-count"));
+    b.title=missing.map(x=>x.name).join(", ");
+    b.setAttribute("aria-label",missing.length+" ontbrekende boodschappen: "+b.title);
+    b.setAttribute("aria-expanded",String(this.mealAlertDate===t.date));
+    return b;
+  }
+  mealAlert(t,today) {
+    const missing=this.mealMissing(t);
+    if(!missing.length||this.mealAlertDate!==t.date)return null;
+    const box=this.node("div",undefined,"meal-alert "+(t.date===today?"urgent":"upcoming"));
+    box.append(this.node("strong","Nog nodig voor deze maaltijd"));
+    for(const item of missing){
+      const row=this.node("div",undefined,"meal-alert-line");
+      row.append(this.node("span",item.name),this.node("span",item.detail,"small"));box.append(row);
+    }
+    box.append(this.button("Boodschappen bekijken",()=>this.openTab("shopping"),false,"back full"));
+    return box;
   }
   renderMealUsage(card,t,a) {
     const stock=a.stock||{}, recorded=new Map((t.stock_items||[]).filter(x=>x.recorded).map(x=>[x.name,x]));
@@ -244,6 +304,7 @@ class EetplanningCard extends HTMLElement {
     if(ok){stack.pop();this.render();}
   }
   openTab(tab) {
+    this.swapSelection=null;this.mealAlertDate=null;
     this.tab=tab; this.popup=null; this.stockEditor=null; this.error=""; this.render();
     if(tab==="shopping") this.loadShopping();
   }
@@ -975,6 +1036,17 @@ class EetplanningCard extends HTMLElement {
       .rating-summary{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:4px 0}
       .full{width:100%;margin-top:8px}
       .line{padding:8px 0;border-bottom:1px solid var(--divider-color)}
+      .week-meal-row{margin:0;gap:6px}.week-meal-row .spacer{min-width:0;overflow-wrap:anywhere}
+      .week-hold{touch-action:pan-y;user-select:none;-webkit-touch-callout:none}
+      .week-swap{flex-shrink:0;min-width:36px;width:36px}
+      .week-confirm,.meal-alert{display:flex;flex-direction:column;gap:6px;margin:6px 0;padding:10px;border:1px solid var(--divider-color);border-radius:8px}
+      .meal-basket{flex-shrink:0;display:flex;align-items:center;justify-content:center;gap:3px;min-width:40px;padding:5px;border:1px solid currentColor;border-radius:8px}
+      .meal-basket.urgent,.meal-alert.urgent{--meal-warning:var(--error-color,#db4437)}
+      .meal-basket.upcoming,.meal-alert.upcoming{--meal-warning:var(--warning-color,#e68a00)}
+      .meal-basket{color:var(--meal-warning);background:color-mix(in srgb,var(--meal-warning) 12%,var(--card-background-color))}
+      .meal-basket ha-icon{color:var(--meal-warning);--mdc-icon-size:24px}.meal-basket-count{font-size:12px;font-weight:600}
+      .meal-alert{border-color:var(--meal-warning)}.meal-alert>strong{color:var(--meal-warning)}
+      .meal-alert-line{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px}
       .line:last-child{border-bottom:0}
       .warn{color:var(--warning-color,#e4a126)}
       .back{background:transparent;color:var(--secondary-text-color);padding:0 6px}
@@ -1129,11 +1201,32 @@ class EetplanningCard extends HTMLElement {
     if(this.tab==="shopping") {
       this.renderShopping(card,a);
     } else if(this.tab==="week") {
-      for(const x of a.rolling_week||(a.week||[]).filter(x=>x.date>=a.today.date)) {
+      const t=a.today;
+      for(const x of a.rolling_week||(a.week||[]).filter(x=>x.date>=t.date)) {
         const line=this.node("div",undefined,"line");
-        line.append(this.node("div",this.fmt(x.date,true),"small"),this.node("div",(x.done?"✓ ":"")+(x.name||"Niet gepland")));
+        const row=this.node("div",undefined,"row week-meal-row");
+        const info=this.node("div",undefined,"spacer");
+        info.append(this.node("div",x.date===t.date?"Vandaag · "+this.fmt(x.date,true):this.fmt(x.date,true),"small"),this.node("div",(x.done?"✓ ":"")+(x.name||"Niet gepland")));
+        row.append(info);
+        const basket=this.mealBasket(x,t.date);if(basket)row.append(basket);
+        const canSwap=Boolean(x.name)&&x.date>t.date&&!x.done&&!t.done&&!x.started&&!t.started;
+        if(canSwap){
+          const button=this.button("",()=>this.showSwap(x,t),false,"step week-swap");
+          button.append(this.icon("swap-vertical"));button.title="Naar vandaag halen";button.setAttribute("aria-label","Naar vandaag halen: "+x.name);
+          row.append(button);row.classList.add("week-hold");this.bindLongPress(row,()=>this.showSwap(x,t));
+        }
+        line.append(row);
         const rating=this.ratingSummary(x.rating); if(rating) line.append(rating);
         const link=this.link(x.recipe_url); if(link) line.append(link);
+        const alert=this.mealAlert(x,t.date);if(alert)line.append(alert);
+        const s=this.swapSelection;
+        if(s&&s.second_date===x.date){
+          const confirm=this.node("div",undefined,"week-confirm");
+          confirm.append(this.node("strong","Naar vandaag halen?"),this.node("div","Vandaag: "+s.sourceName),this.node("div",this.fmt(s.second_date,true)+": "+(s.todayName||"Niet gepland"),"small"));
+          const buttons=this.node("div",undefined,"row");
+          buttons.append(this.button("Annuleren",()=>{this.swapSelection=null;this.error="";this.render();},false,"back spacer"),this.button(s.todayName?"Omwisselen":"Verplaatsen",()=>this.confirmSwap(),!canSwap,"primary spacer"));
+          confirm.append(buttons);line.append(confirm);
+        }
         card.append(line);
       }
     } else {
@@ -1142,7 +1235,10 @@ class EetplanningCard extends HTMLElement {
       const head=this.node("div",undefined,"row head");
       const summary=this.node("div",undefined,"spacer");
       summary.append(this.node("div",this.fmt(t.date),"small"),this.node("div",t.name||"Niet gepland","title"));
-      head.append(this.icon("silverware-fork-knife"),summary); card.append(head);
+      head.append(this.icon("silverware-fork-knife"),summary);
+      if(!this.edit){const basket=this.mealBasket(t,t.date);if(basket)head.append(basket);}
+      card.append(head);
+      if(!this.edit){const alert=this.mealAlert(t,t.date);if(alert)card.append(alert);}
       if(t.done) {
         const rating=this.ratingSummary(t.rating); if(rating) card.append(rating);
         card.append(this.node("div","✓ Maaltijd geregistreerd","line"),

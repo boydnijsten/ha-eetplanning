@@ -46,6 +46,10 @@ Download the updated integration through HACS, restart Home Assistant and reload
 
 ### Recipes and meal planning
 
+Planned meals can be moved to today by swapping two dates, with user confirmation. An empty day can be moved as well; preparation tasks, stock proposals and shopping references follow the meal. Completed meals and meals with recorded preparation or stock withdrawals cannot be swapped.
+
+A meal may have explicit `shopping_items` referencing exact names on the shared to-do list. The dashboard signals open linked shopping items and known shortages of explicitly linked stock articles. Unknown counts and unlinked ingredients are not treated as shortages. Checking off shopping items does not change stock automatically; future shortages are based on current stock, not predicted consumption.
+
 Recipes are identified by a unique recipe ID and can be assigned to dates. Alternatively, a date can have a plain text label instead of a recipe. Preparation tasks can specify items to thaw or collect from stock.
 
 Meal registration optionally records a rating and the number of portions frozen. A meal can only be registered once. Meals without a linked recipe do not require registration.
@@ -139,7 +143,8 @@ All actions are in the `eetplanning` domain. Except for `get_data`, actions acce
 | --- | --- |
 | `get_data` | No payload. Returns the stored database as an action response. |
 | `upsert_recipe` | `recipe_id`, `name` for new recipes; optional `category`, `ingredients` (list of strings), `rating` (1–5 or null), `recipe_url` (HTTP(S) or null), `stock_items` (exact product names), `notes`. Unspecified existing fields are retained. |
-| `set_plan` | `entries`: up to 31 objects with `date` (YYYY-MM-DD) and `recipe_id` or `label`. Recipe entries may include `thaw_items` and `pantry_items`. Only supplied dates are updated; completed dates cannot be changed. |
+| `set_plan` | `entries`: up to 31 objects with `date` (YYYY-MM-DD) and `recipe_id` or `label`. Recipe entries may include `thaw_items`, `pantry_items`, `stock_amounts`, `thaw_stock` and `shopping_items`. Only supplied dates are updated; completed dates cannot be changed. |
+| `swap_plan` | `first_date`, `second_date`, optional `expected_first` and `expected_second` (plan identities or null). Swaps complete entries without modifying inventory; only unstarted, unfinished dates from today onward. |
 | `finish_meal` | `date` (defaults to today), `recipe_id`, optional `rating`, `portions` (0–100, default 0). Requires a matching meal. |
 | `set_prep_task` | `date`, `recipe_id`, `kind` (thaw_items or pantry_items), `item`, `done` (boolean). Today's unfinished meal only. |
 | `set_stock` | `name`, optional `new_name` (rename without merging), and stock fields from the table above. Omitted fields retain their existing values. Use product actions for specific product metadata. |
