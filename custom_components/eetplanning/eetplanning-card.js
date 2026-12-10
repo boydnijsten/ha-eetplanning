@@ -1,4 +1,4 @@
-const EETPLANNING_CARD_VERSION = "0.2.0";
+const EETPLANNING_CARD_VERSION = "0.2.1";
 const STOCK_UNITS = ["stuk","fles","blik","pot","zak","pak","pakje","bakje","rol","doos","bol","tablet","verpakking","kg","g","liter","ml"];
 const PACK_UNITS = ["stuk","fles","blik","pot","zak","pak","rol","doos","verpakking","sixpack","multipack","tray","krat","bundel"];
 const COMPARISON_UNITS = ["stuk","kg","liter"];
@@ -726,6 +726,7 @@ class EetplanningCard extends HTMLElement {
         isMeal=this.popupMode==="meal";
         if(isMeal) body.append(this.node("div",(t.name||"Vandaag")+" · één keer afboeken of op melden","small"));
         groups=this.stockGroups(isMeal?Object.fromEntries(mealItems.map(x=>[x.name,x])):a.stock);
+        if(this.popupMode==="all") groups=groups.map(([category,items])=>[category,items.filter(([,record])=>record.quantity!==0)]).filter(([,items])=>items.length);
       } else {
         const favorites=new Set(a.shopping_favorites||[]);
         groups=this.stockGroups(a.stock).map(([category,items])=>[category,items.filter(([name])=>favorites.has(name))]).filter(([,items])=>items.length);
@@ -763,7 +764,7 @@ class EetplanningCard extends HTMLElement {
           }
         }
         if(found) results.append(grid);
-        else results.append(this.node("div","Geen producten gevonden","small"));
+        else results.append(this.node("div",this.popup==="stock"&&this.popupMode==="all"&&!groups.length?"Geen voorraadproducten beschikbaar":"Geen producten gevonden","small"));
         results.scrollTop=position;
       };
       search.oninput=e=>{this.stockQuery=e.currentTarget.value;const live=e.currentTarget.closest(".popup-body")?.querySelector(".popup-results");if(live)live.scrollTop=0;this.render();};update();
