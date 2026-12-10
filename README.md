@@ -128,7 +128,7 @@ Default entity IDs may differ depending on your installation.
 
 | Entity | Purpose |
 | --- | --- |
-| `sensor.eetplanning_vandaag` | Today's meal; attributes include today's and tomorrow's plans, the current week, preparation tasks, stock, reference unit prices, shopping favorites, freezer batches and warnings |
+| `sensor.eetplanning_vandaag` | Today's meal; attributes include today's and tomorrow's plans, the current calendar week (week) and a seven-day overview starting today (rolling_week), preparation tasks, stock, reference unit prices, shopping favorites, freezer batches and warnings |
 | `sensor.eetplanning_vriezer_waarschuwing` | Number of freezer portions within or past the quality-date warning window; attributes include affected batches |
 
 ## Home Assistant actions

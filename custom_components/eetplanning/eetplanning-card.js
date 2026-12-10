@@ -1,4 +1,4 @@
-const EETPLANNING_CARD_VERSION = "0.2.1";
+const EETPLANNING_CARD_VERSION = "0.2.2";
 const STOCK_UNITS = ["stuk","fles","blik","pot","zak","pak","pakje","bakje","rol","doos","bol","tablet","verpakking","kg","g","liter","ml"];
 const PACK_UNITS = ["stuk","fles","blik","pot","zak","pak","rol","doos","verpakking","sixpack","multipack","tray","krat","bundel"];
 const COMPARISON_UNITS = ["stuk","kg","liter"];
@@ -1066,7 +1066,7 @@ class EetplanningCard extends HTMLElement {
     if(this.tab==="shopping") {
       this.renderShopping(card,a);
     } else if(this.tab==="week") {
-      for(const x of a.week||[]) {
+      for(const x of a.rolling_week||(a.week||[]).filter(x=>x.date>=a.today.date)) {
         const line=this.node("div",undefined,"line");
         line.append(this.node("div",this.fmt(x.date,true),"small"),this.node("div",(x.done?"✓ ":"")+(x.name||"Niet gepland")));
         const rating=this.ratingSummary(x.rating); if(rating) line.append(rating);

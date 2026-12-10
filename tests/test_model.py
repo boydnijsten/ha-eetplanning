@@ -12,6 +12,15 @@ class ModelTests(unittest.TestCase):
         self.today = "2026-01-31"
         self.data = model.change(model.empty(), "upsert_recipe", {"recipe_id": "demo", "name": "Demo"}, self.today)
 
+    def test_rolling_week_starts_today_and_crosses_month(self):
+        data = model.change(self.data, "set_plan", {"entries": [{"date": "2026-02-02", "recipe_id": "demo"}]}, self.today)
+        view = model.snapshot(data, self.today)
+        self.assertEqual([x["date"] for x in view["rolling_week"]], ["2026-01-31", "2026-02-01", "2026-02-02", "2026-02-03", "2026-02-04", "2026-02-05", "2026-02-06"])
+        self.assertEqual(view["rolling_week"][2]["name"], "Demo")
+        self.assertIsNone(view["rolling_week"][-1]["name"])
+        self.assertEqual(view["week"][0]["date"], "2026-01-26")
+        self.assertEqual(model.snapshot(data, "2026-02-01")["rolling_week"][0]["date"], "2026-02-01")
+
     def test_calendar_months(self):
         self.assertEqual(model.quality_date(self.today), "2026-04-30")
 

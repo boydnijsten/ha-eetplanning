@@ -699,5 +699,6 @@ def snapshot(data, today, after_dinner=False):
     favorites = list(dict.fromkeys([*stock, *[x for x in preferences.get("shopping_favorites", []) if isinstance(x, str)]]))
     return {"stock": stock, "products": products, "shopping_favorites": favorites, "today": planned(today), "tomorrow": planned((d + timedelta(days=1)).isoformat()),
             "week": [planned((monday + timedelta(days=i)).isoformat()) for i in range(7)],
+            "rolling_week": [planned((d + timedelta(days=i)).isoformat()) for i in range(7)],
             "freezer": freezer, "expiring": [x for x in freezer if x["quality_date"] <= limit],
             "after_dinner": after_dinner}
