@@ -1,4 +1,12 @@
-const EETPLANNING_CARD_VERSION = "0.3.1";
+const EETPLANNING_CARD_VERSION = "0.3.2";
+const RECIPE_RATING_FILTERS=[["","Alle beoordelingen"],["5","5 sterren"],["4","4+ sterren"],["3","3+ sterren"],["2","2+ sterren"],["1","1+ sterren"],["unrated","Nog niet beoordeeld"]];
+function recipeRatingMatches(rating,filter){
+  if(!filter)return true;
+  if(filter==="unrated")return rating==null||rating==="";
+  if(rating==null||rating==="")return false;
+  const score=Number(rating),minimum=Number(filter);
+  return Number.isInteger(score)&&score>=1&&score<=5&&Number.isInteger(minimum)&&minimum>=1&&minimum<=5&&score>=minimum;
+}
 const STORAGE_LOCATIONS=["Kelder","Keuken","Koelkast","Vriezer"];
 const STOCK_UNITS = ["stuk","fles","blik","pot","zak","pak","pakje","bakje","rol","doos","bol","tablet","verpakking","kg","g","liter","ml"];
 const PACK_UNITS = ["stuk","fles","blik","pot","zak","pak","rol","doos","verpakking","sixpack","multipack","tray","krat","bundel"];
@@ -591,9 +599,9 @@ class EetplanningCard extends HTMLElement {
     const search=this.node("input");search.type="search";search.placeholder="Zoek gerecht…";search.value=this.recipeQuery||"";search.setAttribute("aria-label","Zoek gerecht");
     const category=this.node("select");category.setAttribute("aria-label","Categorie gerechten");
     const categories=[...new Set((a.recipe_catalog||[]).map(r=>r.category).filter(Boolean))].sort((a,b)=>a.localeCompare(b,"nl"));
-    for(const value of ["",...categories]){const opt=this.node("option",value||"Alle categorieën");opt.value=value;category.append(opt);}category.value=categories.includes(this.recipeCategory)?this.recipeCategory:"";
+    for(const value of ["",...categories]){const opt=this.node("option",value||"Alle categorieën");opt.value=value;category.append(opt);}if(!categories.includes(this.recipeCategory))this.recipeCategory="";category.value=this.recipeCategory;
     const rating=this.node("select");rating.setAttribute("aria-label","Beoordeling filter");
-    for(const [value,label] of [["","Alle beoordelingen"],["4","4–5 sterren"],["5","5 sterren"],["unrated","Nog niet beoordeeld"]]){const opt=this.node("option",label);opt.value=value;rating.append(opt);}rating.value=this.recipeRating||"";
+    for(const [value,label] of RECIPE_RATING_FILTERS){const opt=this.node("option",label);opt.value=value;rating.append(opt);}rating.value=this.recipeRating||"";
     filters.append(search,category,rating);
     const list=this.node("div",undefined,"recipe-list");container.append(filters,list);body.append(container);
     const update=(target)=>{const live=target?.closest(".recipe-catalog")?.querySelector(".recipe-list")||list;this.fillRecipeCatalog(live,a);};
@@ -605,7 +613,7 @@ class EetplanningCard extends HTMLElement {
   fillRecipeCatalog(list,a){
     list.replaceChildren();
     const q=(this.recipeQuery||"").toLocaleLowerCase("nl");
-    const catalog=(a.recipe_catalog||[]).filter(r=>[r.name,r.category].filter(Boolean).join(" ").toLocaleLowerCase("nl").includes(q)&&(!this.recipeCategory||r.category===this.recipeCategory)&&(!this.recipeRating||(this.recipeRating==="unrated"?r.rating==null:r.rating>=Number(this.recipeRating)))).sort((a,b)=>a.name.localeCompare(b.name,"nl"));
+    const catalog=(a.recipe_catalog||[]).filter(r=>[r.name,r.category].filter(Boolean).join(" ").toLocaleLowerCase("nl").includes(q)&&(!this.recipeCategory||r.category===this.recipeCategory)&&recipeRatingMatches(r.rating,this.recipeRating)).sort((a,b)=>a.name.localeCompare(b.name,"nl"));
     list.append(this.node("div",catalog.length+" gerechten","small"));
     for(const r of catalog){
       const row=this.node("div",undefined,"recipe-library-line");row.dataset.key=r.recipe_id;
