@@ -21,6 +21,28 @@ class ModelTests(unittest.TestCase):
         self.assertEqual(view["week"][0]["date"], "2026-01-26")
         self.assertEqual(model.snapshot(data, "2026-02-01")["rolling_week"][0]["date"], "2026-02-01")
 
+    def test_finish_meal_substitutions_atomic_and_no_double_deduction(self):
+        data = self.data
+        for name in ("Pommes", "Rosti", "Cordon"):
+            data = model.change(data, "set_stock", {"name": name, "quantity": 600, "unit": "g"}, self.today)
+        data = model.change(data, "set_plan", {"entries": [{"date": self.today, "recipe_id": "demo", "stock_amounts": {"Pommes": 300}, "thaw_items": ["Cordon"], "thaw_stock": {"Cordon": {"name": "Cordon", "amount": 200}}}]}, self.today)
+        task = {"date": self.today, "recipe_id": "demo", "kind": "thaw_items", "item": "Cordon", "done": True}
+        data = model.change(data, "set_prep_task", task, self.today)
+        self.assertEqual(data["stock"]["Cordon"]["quantity"], 400)
+        self.assertEqual(model.change(data, "set_prep_task", task, self.today)["stock"]["Cordon"]["quantity"], 400)
+        restored = model.change(data, "set_prep_task", {**task, "done": False}, self.today)
+        self.assertEqual(restored["stock"]["Cordon"]["quantity"], 600)
+        payload = {"date": self.today, "recipe_id": "demo", "rating": 5, "portions": 1}
+        with self.assertRaises(ValueError):
+            model.change(data, "finish_meal", {**payload, "stock_usage": [{"name": "Rosti", "amount": 150}, {"name": "Cordon", "amount": 200}]}, self.today)
+        self.assertEqual(data["stock"]["Rosti"]["quantity"], 600)
+        self.assertFalse(data["history"])
+        result = model.change(data, "finish_meal", {**payload, "stock_usage": [{"name": "Pommes", "amount": 150}, {"name": "Rosti", "amount": 150}]}, self.today)
+        self.assertEqual(result["stock"]["Pommes"]["quantity"], 450)
+        self.assertEqual(result["stock"]["Rosti"]["quantity"], 450)
+        self.assertEqual(result["stock"]["Cordon"]["quantity"], 400)
+        self.assertEqual(result["freezer"]["meal-"+self.today]["portions"], 1)
+
     def test_calendar_months(self):
         self.assertEqual(model.quality_date(self.today), "2026-04-30")
 

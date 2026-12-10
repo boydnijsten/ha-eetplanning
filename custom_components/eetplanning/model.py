@@ -335,9 +335,22 @@ def rename_stock(data, name, new_name):
         replace_in_list(prefs, key)
     for recipe in data.get("recipes", {}).values():
         replace_in_list(recipe, "stock_items")
+        amounts = recipe.get("stock_amounts", {})
+        if name in amounts:
+            if new_name in amounts:
+                raise ValueError("Both articles referenced in stock amounts")
+            amounts[new_name] = amounts.pop(name)
     for entry in data.get("plan", {}).values():
         for key in ("pantry_items", "pantry_items_done"):
             replace_in_list(entry, key)
+        for link in entry.get("thaw_stock", {}).values():
+            if link.get("name") == name:
+                link["name"] = new_name
+        amounts = entry.get("stock_amounts", {})
+        if name in amounts:
+            if new_name in amounts:
+                raise ValueError("Both articles referenced in stock amounts")
+            amounts[new_name] = amounts.pop(name)
         used = entry.get("stock_used", {})
         if name in used:
             if new_name in used:
@@ -372,12 +385,58 @@ def sync_legacy_product(data, name, p):
         products[key] = legacy_product(data, name)
 
 
+def stock_amounts(value):
+    if not isinstance(value, dict) or len(value) > 30:
+        raise ValueError("stock_amounts must be an object with at most 30 articles")
+    return {string(name, 100): stock_number(amount, 0.001) for name, amount in value.items()}
+
+
+def thaw_links(data, value, items):
+    if not isinstance(value, dict) or len(value) > 20:
+        raise ValueError("thaw_stock must be an object keyed by thaw task")
+    result = {}
+    seen = set()
+    for item, link in value.items():
+        if item not in items or not isinstance(link, dict):
+            raise ValueError("Unknown thaw task")
+        name = string(link["name"], 100)
+        if name not in stock_names(data) or name in seen:
+            raise ValueError("Thaw stock must identify a unique existing article")
+        seen.add(name)
+        unit = stock_record(data, name)["unit"]
+        if link.get("unit", unit) != unit:
+            raise ValueError("Stock unit changed")
+        result[item] = {"name": name, "amount": stock_number(link["amount"], 0.001), "unit": unit}
+    return result
+
+
+def deduct_for_meal(data, entry, name, amount, expected=None, source=None):
+    if name not in stock_names(data):
+        raise ValueError("Unknown stock article")
+    used = entry.setdefault("stock_used", {})
+    if name in used:
+        raise ValueError("Stock already recorded for this meal: " + name)
+    record = stock_record(data, name)
+    if record["quantity"] is None:
+        raise ValueError("Count the stock first: " + name)
+    if expected is not None and (expected.get("quantity") != record["quantity"] or expected.get("unit") != record["unit"]):
+        raise ValueError("Stock changed; review the amount: " + name)
+    amount = stock_number(amount, 0.001)
+    record["quantity"] = stock_number(stock_add(record["quantity"], -amount))
+    data.setdefault("stock", {})[name] = record
+    used[name] = {"mode": "use", "amount": amount, "unit": record["unit"], "remaining": record["quantity"]}
+    if source is not None:
+        used[name].update(source)
+
+
 def recipe_stock(data, entry):
     recipe = data["recipes"].get(entry.get("recipe_id"), {})
     names = stock_names(data)
     explicit = recipe.get("stock_items", [])
     tasks = entry.get("pantry_items", [])
-    return list(dict.fromkeys([*explicit, *[x for x in tasks if x in names]]))
+    amounts = {**recipe.get("stock_amounts", {}), **entry.get("stock_amounts", {})}
+    linked = [x["name"] for x in entry.get("thaw_stock", {}).values()]
+    return list(dict.fromkeys([*explicit, *[x for x in tasks if x in names], *amounts, *linked, *entry.get("stock_used", {})]))
 
 
 def change(current, operation, p, today):
@@ -438,6 +497,8 @@ def change(current, operation, p, today):
             r["stock_items"] = list(dict.fromkeys(string(x, 100) for x in items))
         if "recipe_url" in p:
             r["recipe_url"] = recipe_url(p["recipe_url"])
+        if "stock_amounts" in p:
+            r["stock_amounts"] = stock_amounts(p["stock_amounts"])
         r.setdefault("rating", None)
         r.setdefault("ingredients", [])
         r.setdefault("category", "overig")
@@ -454,6 +515,8 @@ def change(current, operation, p, today):
             seen.add(d)
             rid = e.get("recipe_id")
             previous = data["plan"].get(d, {})
+            if previous.get("stock_used") and previous.get("recipe_id") != rid:
+                raise ValueError("Meal stock already recorded; correct before changing recipe")
             if rid is not None:
                 if rid not in data["recipes"]:
                     raise ValueError("Unknown recipe")
@@ -468,6 +531,15 @@ def change(current, operation, p, today):
                     completed = previous.get(field + "_done", []) if same_recipe else []
                     entry[field + "_done"] = [x for x in completed if x in items]
                 entry["stock_used"] = previous.get("stock_used", {}) if same_recipe else {}
+                entry["stock_amounts"] = stock_amounts(e.get("stock_amounts", previous.get("stock_amounts", {}) if same_recipe else {}))
+                old_links = previous.get("thaw_stock", {}) if same_recipe else {}
+                raw_links = e.get("thaw_stock", {k: v for k, v in old_links.items() if k in entry["thaw_items"]})
+                entry["thaw_stock"] = thaw_links(data, raw_links, entry["thaw_items"])
+                for used in entry["stock_used"].values():
+                    if used.get("source") == "thaw":
+                        item = used["task"]
+                        if old_links.get(item) != entry["thaw_stock"].get(item):
+                            raise ValueError("Undo the thaw withdrawal before changing its task")
                 data["plan"][d] = entry
             else:
                 data["plan"][d] = {"recipe_id": None, "label": string(e["label"])}
@@ -492,6 +564,14 @@ def change(current, operation, p, today):
                 data["recipes"][rid]["rating"] = integer(rating, 1, 5)
             if portions:
                 batch(data, rid, portions, d, "meal-" + d)
+        usage = p.get("stock_usage", [])
+        if not isinstance(usage, list) or len(usage) > 100:
+            raise ValueError("stock_usage must be a list")
+        if usage and d != today:
+            raise ValueError("Stock deductions require today\'s meal")
+        for item in usage:
+            name = string(item["name"], 100)
+            deduct_for_meal(data, planned, name, item["amount"], item.get("expected"), {"source": "finish"})
         data["history"][d] = {"recipe_id": rid, "name": data["recipes"][rid]["name"] if rid else planned["label"], "rating": rating, "portions_frozen": portions}
     elif operation == "add_freezer":
         frozen = day(p.get("frozen_on", today))
@@ -519,6 +599,23 @@ def change(current, operation, p, today):
         if type(p["done"]) is not bool:
             raise ValueError("done must be a boolean")
         completed = entry.setdefault(field + "_done", [])
+        link = entry.get("thaw_stock", {}).get(p["item"]) if field == "thaw_items" else None
+        if link and p["done"] and p["item"] not in completed:
+            name = link["name"]
+            record = stock_record(data, name)
+            if record["unit"] != link["unit"]:
+                raise ValueError("Stock unit changed; update the thaw task")
+            deduct_for_meal(data, entry, name, link["amount"], source={"source": "thaw", "task": p["item"]})
+        elif link and not p["done"] and p["item"] in completed:
+            name = link["name"]
+            used = entry.get("stock_used", {}).get(name)
+            if used and used.get("source") == "thaw" and used.get("task") == p["item"]:
+                record = stock_record(data, name)
+                if record["quantity"] != used["remaining"] or record["unit"] != used["unit"]:
+                    raise ValueError("Stock changed; correct via stock management")
+                record["quantity"] = stock_number(stock_add(record["quantity"], used["amount"]))
+                data.setdefault("stock", {})[name] = record
+                del entry["stock_used"][name]
         if p["done"] and p["item"] not in completed:
             completed.append(p["item"])
         elif not p["done"] and p["item"] in completed:
@@ -640,7 +737,8 @@ def change(current, operation, p, today):
         else:
             raise ValueError("Unknown stock use mode")
         data.setdefault("stock", {})[name] = record
-        used[name] = {"mode": mode, "remaining": record["quantity"]}
+        used[name] = {"mode": mode, "remaining": record["quantity"], "unit": record["unit"],
+                      "amount": amount if mode == "use" else None}
     elif operation == "set_preferences":
         if not isinstance(p["preferences"], dict):
             raise ValueError("Preferences must be an object")
@@ -675,13 +773,18 @@ def snapshot(data, today, after_dinner=False):
             return {"date": when, "name": None, "recipe_id": None, "done": False}
         rid = entry["recipe_id"]
         r = data["recipes"].get(rid, {})
+        amounts = {**r.get("stock_amounts", {}), **entry.get("stock_amounts", {})}
+        amounts.update({x["name"]: x["amount"] for x in entry.get("thaw_stock", {}).values() if x["name"] not in amounts})
         return {"date": when, "name": r.get("name") or entry["label"], "recipe_id": rid,
                 "rating": r.get("rating"), "ingredients": r.get("ingredients", []),
                 "recipe_url": r.get("recipe_url"), "requires_registration": rid is not None,
-                "prep": [{"kind": field, "item": item, "done": item in entry.get(field + "_done", [])}
+                "prep": [{"kind": field, "item": item, "done": item in entry.get(field + "_done", []),
+                          "stock": entry.get("thaw_stock", {}).get(item) if field == "thaw_items" else None}
                          for field in ("thaw_items", "pantry_items") for item in entry.get(field, [])],
                 "stock_items": [{"name": name, **stock_record(data, name),
-                                 "recorded": name in entry.get("stock_used", {})}
+                                 "recorded": name in entry.get("stock_used", {}),
+                                 "usage": entry.get("stock_used", {}).get(name),
+                                 "suggested_amount": amounts.get(name, stock_record(data, name)["step"])}
                                 for name in recipe_stock(data, entry)],
                 "done": when in data["history"]}
 

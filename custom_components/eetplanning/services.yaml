@@ -3,7 +3,7 @@ get_data:
   description: Return the stored database including recipes, plans, freezer batches, history, preferences and stock.
 upsert_recipe:
   name: Save recipe
-  description: "Payload: recipe_id, name, category, ingredients (list of strings), rating (1–5 or null), recipe_url (optional HTTP(S) link or null), stock_items (list of exact stock product names), notes. Existing unspecified fields are retained."
+  description: "Payload: recipe_id, name, category, ingredients (list of strings), rating (1–5 or null), recipe_url (optional HTTP(S) link or null), stock_items (list of exact stock product names), stock_amounts (object mapping article names to proposed quantities), notes. Existing unspecified fields are retained."
   fields:
     payload:
       required: true
@@ -11,7 +11,7 @@ upsert_recipe:
         object:
 set_plan:
   name: Set meal plan
-  description: "Payload: entries list of objects with date and recipe_id, or date and label for eating elsewhere. Optional thaw_items and pantry_items lists per recipe day. Completed dates cannot be changed."
+  description: "Payload: entries list of objects with date and recipe_id, or date and label for eating elsewhere. Optional thaw_items and pantry_items lists, stock_amounts (object mapping article names to quantities), thaw_stock (object keyed by thaw item with name, amount and optional unit) per recipe day. Completed dates cannot be changed."
   fields:
     payload:
       required: true
@@ -19,7 +19,7 @@ set_plan:
         object:
 finish_meal:
   name: Finish meal
-  description: "Payload: date, recipe_id (required; meals without recipes need no registration), optional rating, portions (0–100). A date can only be completed once."
+  description: "Payload: date, recipe_id (required; meals without recipes need no registration), optional rating, portions (0–100), stock_usage (list of confirmed deductions with name, amount and optional expected object with quantity and unit). Atomic; already recorded items cannot be deducted twice. A date can only be completed once."
   fields:
     payload:
       required: true
@@ -51,7 +51,7 @@ set_preferences:
         object:
 set_prep_task:
   name: Check preparation task
-  description: "Payload: date, recipe_id, kind (thaw_items or pantry_items), item, done (boolean)."
+  description: "Payload: date, recipe_id, kind (thaw_items or pantry_items), item, done (boolean). Explicitly linked thaw tasks deduct stock on check and safely restore it on uncheck."
   fields:
     payload:
       required: true
