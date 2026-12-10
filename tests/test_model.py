@@ -108,6 +108,19 @@ class ModelTests(unittest.TestCase):
             model.change(data, "delete_stock", {"name": "Salad", "confirm": True}, self.today)
         self.assertEqual(data["stock"]["Salad"]["quantity"], 1)
 
+    def test_storage_locations_and_count_conflict(self):
+        data = model.change(self.data, "set_stock", {"name": "Pasta", "quantity": 3, "unit": "pak", "storage_location": "Kelder"}, self.today)
+        self.assertEqual(model.snapshot(data, self.today)["stock"]["Pasta"]["storage_location"], "Kelder")
+        result = model.change(data, "set_stock", {"name": "Pasta", "quantity": 0, "expected_quantity": 3, "expected_unit": "pak"}, self.today)
+        self.assertEqual(result["stock"]["Pasta"]["storage_location"], "Kelder")
+        self.assertEqual(result["stock"]["Pasta"]["quantity"], 0)
+        with self.assertRaises(ValueError):
+            model.change(result, "set_stock", {"name": "Pasta", "quantity": 2, "expected_quantity": 3}, self.today)
+        with self.assertRaises(ValueError):
+            model.change(result, "set_stock", {"name": "Pasta", "storage_location": "Other"}, self.today)
+        result = model.change(result, "set_stock", {"name": "Pasta", "storage_location": None}, self.today)
+        self.assertIsNone(result["stock"]["Pasta"]["storage_location"])
+
     def test_calendar_months(self):
         self.assertEqual(model.quality_date(self.today), "2026-04-30")
 

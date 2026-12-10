@@ -66,6 +66,12 @@ At or below the minimum stock level, products can be added to the shopping list.
 
 Supported inventory adjustments and freezer withdrawals can be undone. Undo restores the previous record only if its current state still matches the recorded result. Manual absolute count edits and shopping actions are not included in the undo mechanism. The dashboard's undo history is retained until the card is reloaded; the backend maintains a bounded journal.
 
+### Storage locations and stock counts
+
+Stock articles have an optional `storage_location`: Kelder, Keuken, Koelkast or Vriezer. Existing articles without a location remain unassigned. Location and category can be filtered independently. Counting includes empty and unknown stock; each confirmed count updates the same stock quantity and does not create consumption history. The count progress is local to the current popup session.
+
+An optional client-side cellar-door shortcut opens the stock popup filtered to Kelder after an observed open-to-closed door transition lasting at least three seconds. Configure the card with `cellar_door_entity` and either `cellar_user_id` (preferred) or `cellar_user_name` (exact Home Assistant display name); alternatively set the preferences object `cellar_popup: {entity_id, user_id}` or `{entity_id, user_name}` via MCP. Both a door entity and matching authenticated user are required. No trigger on initial page load, hidden page, other popup, active meal edit or busy card. The automatically opened popup closes after 60 seconds of inactivity. It only works while the dashboard card is mounted; it does not navigate or wake the display. Manual navigation remains available and does not automatically change inventory.
+
 ### Product library
 
 Library products and stock articles can be deleted independently after confirmation in management. Deleting a library product does not change stock counts. Deleting a stock article unlinks its products, removes its stock references and invalidates related inventory undo operations; recipe ingredients, shopping to-do items and completed meals are retained. Stock already withdrawn for an unfinished meal must be resolved first.

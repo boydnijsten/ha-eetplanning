@@ -95,6 +95,9 @@ def default_stock_category(name):
     return "Overig"
 
 
+STORAGE_LOCATIONS = ("Kelder", "Keuken", "Koelkast", "Vriezer")
+
+
 def stock_record(data, name):
     """Normalize legacy status strings without inventing a quantity."""
     value = data.get("stock", {}).get(name)
@@ -112,7 +115,8 @@ def stock_record(data, name):
             "portion_size": v.get("portion_size"), "display_mode": v.get("display_mode", "stock"),
             "brand": v.get("brand"), "product_text": v.get("product_text"),
             "product_url": v.get("product_url"), "ean": v.get("ean"),
-            "target_quantity": v.get("target_quantity"), "minimum_locked": v.get("minimum_locked", False)}
+            "target_quantity": v.get("target_quantity"), "minimum_locked": v.get("minimum_locked", False),
+            "storage_location": v.get("storage_location")}
 
 
 def priced_stock(data, name):
@@ -744,6 +748,15 @@ def change(current, operation, p, today):
         name = string(p["name"], 100)
         record = stock_record(data, name)
         old_unit = record["unit"]
+        if "expected_quantity" in p and (name not in stock_names(data) or p["expected_quantity"] != record["quantity"]):
+            raise ValueError("Stock changed; count again")
+        if "expected_unit" in p and p["expected_unit"] != old_unit:
+            raise ValueError("Stock unit changed; count again")
+        if "storage_location" in p:
+            location = p["storage_location"]
+            if location is not None and location not in STORAGE_LOCATIONS:
+                raise ValueError("Choose Kelder, Keuken, Koelkast, Vriezer or null")
+            record["storage_location"] = location
         if "unit" in p:
             record["unit"] = string(p["unit"], 32)
         if "minimum" in p:
@@ -919,7 +932,9 @@ def snapshot(data, today, after_dinner=False):
     for name, record in stock.items():
         record["product_ids"] = [key for key, product in products.items() if product.get("stock_name") == name]
     favorites = list(dict.fromkeys([*stock, *[x for x in preferences.get("shopping_favorites", []) if isinstance(x, str)]]))
-    return {"stock": stock, "products": products, "shopping_favorites": favorites, "today": planned(today), "tomorrow": planned((d + timedelta(days=1)).isoformat()),
+    return {"stock": stock, "products": products, "shopping_favorites": favorites,
+            "storage_locations": list(STORAGE_LOCATIONS),
+            "cellar_popup": deepcopy(preferences.get("cellar_popup", {})), "today": planned(today), "tomorrow": planned((d + timedelta(days=1)).isoformat()),
             "week": [planned((monday + timedelta(days=i)).isoformat()) for i in range(7)],
             "rolling_week": [planned((d + timedelta(days=i)).isoformat()) for i in range(7)],
             "freezer": freezer, "expiring": [x for x in freezer if x["quality_date"] <= limit],
