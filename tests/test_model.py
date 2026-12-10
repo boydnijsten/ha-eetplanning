@@ -185,6 +185,27 @@ class ModelTests(unittest.TestCase):
         result = model.change(data, "upsert_recipe", {"recipe_id": "demo", "rating": 4}, self.today)
         self.assertEqual(model.recipe_details(result, "demo")["ingredient_amounts"], detail["ingredient_amounts"])
 
+    def test_planned_portions_scale_linked_ingredients_and_preserve_overrides(self):
+        data = model.change(self.data, "set_stock", {"name": "Pasta", "quantity": 300, "unit": "g"}, self.today)
+        data = model.change(data, "upsert_recipe", {"recipe_id": "demo", "base_servings": 2, "ingredient_amounts": [{"name": "Pasta", "quantity": 0.2, "unit": "kg", "stock_name": "Pasta"}, {"name": "Oil", "quantity": 1, "unit": "el", "scale": False}]}, self.today)
+        data = model.change(data, "schedule_recipe", {"date": self.today, "recipe_id": "demo", "expected": None, "servings": 2, "planned_freezer_portions": 2}, self.today)
+        view = model.snapshot(data, self.today)["today"]
+        self.assertEqual(view["total_portions"], 4)
+        self.assertEqual(view["ingredient_requirements"][0]["quantity"], 0.4)
+        self.assertEqual(view["ingredient_requirements"][1]["quantity"], 1)
+        self.assertEqual(view["stock_items"][0]["suggested_amount"], 400)
+        self.assertEqual(view["stock_shortages"][0]["required"], 400)
+        self.assertEqual(data["stock"]["Pasta"]["quantity"], 300)
+        changed = model.change(data, "schedule_recipe", {"date": self.today, "recipe_id": "demo", "expected": view["plan_identity"], "expected_portions": {"servings": 2, "planned_freezer_portions": 2}, "servings": 2, "planned_freezer_portions": 0}, self.today)
+        self.assertEqual(model.snapshot(changed, self.today)["today"]["stock_items"][0]["suggested_amount"], 200)
+        with self.assertRaises(ValueError):
+            model.change(changed, "schedule_recipe", {"date": self.today, "recipe_id": "demo", "expected": view["plan_identity"], "expected_portions": {"servings": 2, "planned_freezer_portions": 2}, "servings": 3}, self.today)
+        overridden = model.change(data, "set_plan", {"entries": [{"date": self.today, "recipe_id": "demo", "stock_amounts": {"Pasta": 250}}]}, self.today)
+        self.assertEqual(model.snapshot(overridden, self.today)["today"]["stock_items"][0]["suggested_amount"], 250)
+        finished = model.change(overridden, "finish_meal", {"date": self.today, "recipe_id": "demo", "stock_usage": [{"name": "Pasta", "amount": 250}]}, self.today)
+        self.assertEqual(finished["history"][self.today]["portions_frozen"], 2)
+        self.assertEqual(finished["stock"]["Pasta"]["quantity"], 50)
+
     def test_calendar_months(self):
         self.assertEqual(model.quality_date(self.today), "2026-04-30")
 

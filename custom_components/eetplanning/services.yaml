@@ -11,7 +11,7 @@ get_recipe:
         object:
 upsert_recipe:
   name: Save recipe
-  description: "Payload: recipe_id, name, category, ingredients (legacy list of strings), base_servings (1–100 or null), ingredient_amounts (list of objects with name, quantity or null, unit or null, scale boolean; quantities refer to base_servings and regenerate ingredient text), instructions (ordered list of preparation steps), rating (1–5 or null), recipe_url (optional HTTP(S) link or null), stock_items (list of exact stock product names), stock_amounts (object mapping article names to proposed quantities), notes. Existing unspecified fields are retained."
+  description: "Payload: recipe_id, name, category, ingredients (legacy list of strings), base_servings (1–100 or null), ingredient_amounts (list of objects with name, quantity or null, unit or null, scale boolean, optional stock_name; quantities refer to base_servings and regenerate ingredient text), instructions (ordered list of preparation steps), rating (1–5 or null), recipe_url (optional HTTP(S) link or null), stock_items (list of exact stock product names), stock_amounts (object mapping article names to proposed quantities), notes. Existing unspecified fields are retained."
   fields:
     payload:
       required: true
@@ -19,7 +19,7 @@ upsert_recipe:
         object:
 set_plan:
   name: Set meal plan
-  description: "Payload: entries list of objects with date and recipe_id, or date and label for eating elsewhere. Optional shopping_items (exact shopping list names required for this meal), thaw_items and pantry_items lists, stock_amounts (object mapping article names to quantities), thaw_stock (object keyed by thaw item with name, amount and optional unit) per recipe day. Completed dates cannot be changed."
+  description: "Payload: entries list of objects with date and recipe_id, or date and label for eating elsewhere. Optional servings (people eating), planned_freezer_portions (extra portions to cook), shopping_items (exact shopping list names required for this meal), thaw_items and pantry_items lists, stock_amounts (object mapping article names to quantities), thaw_stock (object keyed by thaw item with name, amount and optional unit) per recipe day. Completed dates cannot be changed."
   fields:
     payload:
       required: true
@@ -27,7 +27,7 @@ set_plan:
         object:
 schedule_recipe:
   name: Schedule a recipe
-  description: "Payload: date, recipe_id, expected (current plan_identity object or null for empty date), replace (true to explicitly replace a different existing meal). Only unfinished dates from today onwards; blocks started meals and concurrent changes. No stock or shopping mutations."
+  description: "Payload: date, recipe_id, expected (current plan_identity object or null for empty date), optional servings, planned_freezer_portions, expected_portions (previous servings and planned_freezer_portions object), replace (true to explicitly replace a different existing meal). Only unfinished dates from today onwards; blocks started meals and concurrent changes. No stock or shopping mutations."
   fields:
     payload:
       required: true

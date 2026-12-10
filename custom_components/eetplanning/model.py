@@ -378,6 +378,9 @@ def delete_stock(data, p, today):
             prefs[field] = [x for x in prefs[field] if x != name]
     # Remove only inventory references; keep recipe ingredients and preparation text.
     for recipe in data.get("recipes", {}).values():
+        for row in recipe.get("ingredient_amounts", []):
+            if row.get("stock_name") == name:
+                row["stock_name"] = None
         if isinstance(recipe.get("stock_items"), list):
             recipe["stock_items"] = [x for x in recipe["stock_items"] if x != name]
         recipe.get("stock_amounts", {}).pop(name, None)
@@ -417,6 +420,9 @@ def rename_stock(data, name, new_name):
     for key in ("standard_pantry", "shopping_favorites"):
         replace_in_list(prefs, key)
     for recipe in data.get("recipes", {}).values():
+        for row in recipe.get("ingredient_amounts", []):
+            if row.get("stock_name") == name:
+                row["stock_name"] = new_name
         replace_in_list(recipe, "stock_items")
         amounts = recipe.get("stock_amounts", {})
         if name in amounts:
@@ -534,12 +540,72 @@ def meal_shortages(data, entry, amounts):
     return result
 
 
+def portion_plan(entry):
+    entry = entry or {}
+    return {"servings": entry.get("servings"), "planned_freezer_portions": entry.get("planned_freezer_portions", 0)}
+
+
+def validate_portions(servings, frozen):
+    servings = None if servings is None else integer(servings, 1, 100)
+    frozen = integer(frozen, 0, 100)
+    if (servings is None and frozen) or (servings is not None and servings + frozen > 100):
+        raise ValueError("Choose 1–100 total portions, including frozen portions")
+    return {"servings": servings, "planned_freezer_portions": frozen}
+
+
+def ingredient_requirements(recipe, entry):
+    base = recipe.get("base_servings")
+    portions = portion_plan(entry)
+    total = portions["servings"] + portions["planned_freezer_portions"] if portions["servings"] is not None else base
+    factor = Decimal(total) / Decimal(base) if base and total else Decimal(1)
+    result = []
+    for row in recipe.get("ingredient_amounts", []):
+        quantity = row.get("quantity")
+        if quantity is not None:
+            quantity = float((Decimal(str(quantity)) * (factor if row.get("scale", True) else 1)).quantize(Decimal("0.001")))
+        result.append({**row, "quantity": quantity})
+    return result
+
+
+def convert_ingredient_quantity(quantity, source, target):
+    if quantity is None or not source or not target:
+        return None
+    aliases = {"stuks": "stuk", "l": "liter", "gram": "g", "kilogram": "kg", "milliliter": "ml"}
+    source, target = aliases.get(source.lower(), source.lower()), aliases.get(target.lower(), target.lower())
+    if source == target:
+        return quantity
+    physical = {"g": ("mass", Decimal(1)), "kg": ("mass", Decimal(1000)),
+                "ml": ("volume", Decimal(1)), "liter": ("volume", Decimal(1000))}
+    a, b = physical.get(source), physical.get(target)
+    if a and b and a[0] == b[0]:
+        return float((Decimal(str(quantity)) * a[1] / b[1]).quantize(Decimal("0.001")))
+    return None
+
+
+def planned_stock_amounts(data, entry):
+    recipe = data["recipes"].get(entry.get("recipe_id"), {})
+    amounts = dict(recipe.get("stock_amounts", {}))
+    mapped = {}
+    for row in ingredient_requirements(recipe, entry):
+        name = row.get("stock_name")
+        if name not in stock_names(data):
+            continue
+        amount = convert_ingredient_quantity(row.get("quantity"), row.get("unit"), stock_record(data, name)["unit"])
+        if amount is not None and amount > 0:
+            mapped[name] = stock_add(mapped.get(name, 0), amount)
+    amounts.update(mapped)
+    amounts.update(entry.get("stock_amounts", {}))
+    for link in entry.get("thaw_stock", {}).values():
+        amounts.setdefault(link["name"], link["amount"])
+    return amounts
+
+
 def recipe_stock(data, entry):
     recipe = data["recipes"].get(entry.get("recipe_id"), {})
     names = stock_names(data)
     explicit = recipe.get("stock_items", [])
     tasks = entry.get("pantry_items", [])
-    amounts = {**recipe.get("stock_amounts", {}), **entry.get("stock_amounts", {})}
+    amounts = planned_stock_amounts(data, entry)
     linked = [x["name"] for x in entry.get("thaw_stock", {}).values()]
     return list(dict.fromkeys([*explicit, *[x for x in tasks if x in names], *amounts, *linked, *entry.get("stock_used", {})]))
 
@@ -601,6 +667,8 @@ def change(current, operation, p, today):
             r["base_servings"] = None if p["base_servings"] is None else integer(p["base_servings"], 1, 100)
         if "ingredient_amounts" in p:
             r["ingredient_amounts"] = ingredient_rows(p["ingredient_amounts"])
+            if any(row["stock_name"] and row["stock_name"] not in stock_names(data) for row in r["ingredient_amounts"]):
+                raise ValueError("Unknown linked stock article")
             if r["ingredient_amounts"]:
                 r["ingredients"] = [ingredient_text(row) for row in r["ingredient_amounts"]]
         if any(row.get("quantity") is not None and row.get("scale", True) for row in r.get("ingredient_amounts", [])) and r.get("base_servings") is None:
@@ -644,6 +712,11 @@ def change(current, operation, p, today):
                     raise ValueError("Unknown recipe")
                 entry = {"recipe_id": rid, "label": None}
                 same_recipe = previous.get("recipe_id") == rid
+                old_portions = portion_plan(previous if same_recipe else None)
+                portions = validate_portions(e.get("servings", old_portions["servings"]), e.get("planned_freezer_portions", old_portions["planned_freezer_portions"]))
+                if same_recipe and plan_started(previous) and portions != old_portions:
+                    raise ValueError("Preparation already recorded; cannot change planned portions")
+                entry.update(portions)
                 for field in ("thaw_items", "pantry_items"):
                     raw = e.get(field, previous.get(field, []) if same_recipe else [])
                     if not isinstance(raw, list) or len(raw) > 20:
@@ -679,13 +752,18 @@ def change(current, operation, p, today):
         previous = data["plan"].get(when)
         if p["expected"] != plan_identity(previous):
             raise ValueError("Planning changed; review the date again")
-        if previous and previous.get("recipe_id") == rid:
+        same = bool(previous and previous.get("recipe_id") == rid)
+        if "expected_portions" in p and p["expected_portions"] != portion_plan(previous):
+            raise ValueError("Planned portions changed; review again")
+        old_portions = portion_plan(previous if same else None)
+        portions = validate_portions(p.get("servings", old_portions["servings"]), p.get("planned_freezer_portions", old_portions["planned_freezer_portions"]))
+        if same and portions == old_portions:
             return data
         if plan_started(previous):
             raise ValueError("Preparation or stock withdrawals already recorded")
-        if previous and p.get("replace") is not True:
+        if previous and not same and p.get("replace") is not True:
             raise ValueError("Confirm replacement of the existing meal")
-        return change(data, "set_plan", {"entries": [{"date": when, "recipe_id": rid}]}, today)
+        return change(data, "set_plan", {"entries": [{"date": when, "recipe_id": rid, **portions}]}, today)
     elif operation == "swap_plan":
         first, second = day(p["first_date"]), day(p["second_date"])
         if first == second or min(first, second) < today:
@@ -716,7 +794,7 @@ def change(current, operation, p, today):
         planned = data["plan"].get(d)
         if not planned or planned["recipe_id"] != rid:
             raise ValueError("Plan changed or no meal planned; refresh")
-        portions = integer(p.get("portions", 0), 0, 100)
+        portions = integer(p.get("portions", planned.get("planned_freezer_portions", 0)), 0, 100)
         note = freezer_note(p.get("freezer_note"))
         if note and not portions:
             raise ValueError("A freezer note requires frozen portions")
@@ -918,7 +996,7 @@ def change(current, operation, p, today):
         if mode == "empty":
             record["quantity"] = 0
         elif mode == "use":
-            amount = stock_number(p.get("amount", record["step"]), 0.001)
+            amount = stock_number(p.get("amount", planned_stock_amounts(data, entry).get(name, record["step"])), 0.001)
             if record["quantity"] is None:
                 raise ValueError("Count the stock first, or mark it empty")
             record["quantity"] = stock_number(stock_add(record["quantity"], -amount))
@@ -967,7 +1045,9 @@ def ingredient_rows(value):
         if amount is not None:
             amount = stock_number(amount, 0.001)
         unit = None if unit in (None, "") else string(unit, 32)
-        result.append({"name": name, "quantity": amount, "unit": unit, "scale": scale})
+        stock_name = row.get("stock_name")
+        stock_name = None if stock_name in (None, "") else string(stock_name, 100)
+        result.append({"name": name, "quantity": amount, "unit": unit, "scale": scale, "stock_name": stock_name})
     return result
 
 
@@ -1011,12 +1091,15 @@ def snapshot(data, today, after_dinner=False):
             return {"date": when, "name": None, "recipe_id": None, "done": False, "plan_identity": None, "started": False, "shopping_items": [], "stock_shortages": []}
         rid = entry["recipe_id"]
         r = data["recipes"].get(rid, {})
-        amounts = {**r.get("stock_amounts", {}), **entry.get("stock_amounts", {})}
-        amounts.update({x["name"]: x["amount"] for x in entry.get("thaw_stock", {}).values() if x["name"] not in amounts})
+        amounts = planned_stock_amounts(data, entry)
+        requirements = ingredient_requirements(r, entry)
+        portions = portion_plan(entry)
         return {"date": when, "name": r.get("name") or entry["label"], "recipe_id": rid,
                 "plan_identity": plan_identity(entry), "started": plan_started(entry),
                 "shopping_items": entry.get("shopping_items", []),
                 "stock_shortages": [] if when in data["history"] else meal_shortages(data, entry, amounts),
+                **portions, "total_portions": portions["servings"] + portions["planned_freezer_portions"] if portions["servings"] is not None else None,
+                "ingredient_requirements": requirements,
                 "rating": r.get("rating"), "ingredients": r.get("ingredients", []),
                 "recipe_url": r.get("recipe_url"), "requires_registration": rid is not None,
                 "prep": [{"kind": field, "item": item, "done": item in entry.get(field + "_done", []),
@@ -1044,7 +1127,7 @@ def snapshot(data, today, after_dinner=False):
     return {"stock": stock, "products": products, "shopping_favorites": favorites,
             "recipe_catalog": [{"recipe_id": key, "name": r["name"], "category": r.get("category"), "rating": r.get("rating")} for key, r in data["recipes"].items()],
             "schedule": {when: {"name": data["recipes"].get(entry.get("recipe_id"), {}).get("name") or entry.get("label"),
-                                "plan_identity": plan_identity(entry), "started": plan_started(entry), "done": when in data["history"]}
+                                "plan_identity": plan_identity(entry), **portion_plan(entry), "started": plan_started(entry), "done": when in data["history"]}
                          for when, entry in data["plan"].items() if when >= today},
             "storage_locations": list(STORAGE_LOCATIONS),
             "cellar_popup": deepcopy(preferences.get("cellar_popup", {})), "today": planned(today), "tomorrow": planned((d + timedelta(days=1)).isoformat()),
