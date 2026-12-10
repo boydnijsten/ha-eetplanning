@@ -580,6 +580,11 @@ def change(current, operation, p, today):
             if not isinstance(items, list) or len(items) > 100:
                 raise ValueError("Ingredients must be a list of strings")
             r["ingredients"] = [string(i) for i in items]
+        if "instructions" in p:
+            instructions = p["instructions"]
+            if not isinstance(instructions, list) or len(instructions) > 100:
+                raise ValueError("Instructions must be a list of up to 100 steps")
+            r["instructions"] = [string(step, 2000) for step in instructions]
         if "rating" in p:
             r["rating"] = None if p["rating"] is None else integer(p["rating"], 1, 5)
         if "stock_items" in p:
@@ -892,6 +897,29 @@ def change(current, operation, p, today):
     return data
 
 
+def recipe_details(data, recipe_id):
+    recipe_id = string(recipe_id, 64)
+    recipe = data.get("recipes", {}).get(recipe_id)
+    if recipe is None:
+        raise ValueError("Unknown recipe")
+    history = [
+        {"date": when, "rating": entry.get("rating"), "portions_frozen": entry.get("portions_frozen", 0)}
+        for when, entry in data.get("history", {}).items()
+        if entry.get("recipe_id") == recipe_id
+    ]
+    history.sort(key=lambda entry: entry["date"], reverse=True)
+    return {
+        "recipe_id": recipe_id, "name": recipe["name"], "category": recipe.get("category"),
+        "rating": recipe.get("rating"), "ingredients": deepcopy(recipe.get("ingredients", [])),
+        "instructions": deepcopy(recipe.get("instructions", [])), "notes": recipe.get("notes"),
+        "recipe_url": recipe.get("recipe_url"), "times_registered": len(history),
+        "last_registered": history[0]["date"] if history else None,
+        "history": history[:30],
+        "freezer_portions": sum(v["portions"] for v in data.get("freezer", {}).values()
+                               if v.get("recipe_id") == recipe_id),
+    }
+
+
 def snapshot(data, today, after_dinner=False):
     d = date.fromisoformat(today)
     monday = d - timedelta(days=d.weekday())
@@ -933,6 +961,7 @@ def snapshot(data, today, after_dinner=False):
         record["product_ids"] = [key for key, product in products.items() if product.get("stock_name") == name]
     favorites = list(dict.fromkeys([*stock, *[x for x in preferences.get("shopping_favorites", []) if isinstance(x, str)]]))
     return {"stock": stock, "products": products, "shopping_favorites": favorites,
+            "recipe_catalog": [{"recipe_id": key, "name": r["name"], "category": r.get("category"), "rating": r.get("rating")} for key, r in data["recipes"].items()],
             "storage_locations": list(STORAGE_LOCATIONS),
             "cellar_popup": deepcopy(preferences.get("cellar_popup", {})), "today": planned(today), "tomorrow": planned((d + timedelta(days=1)).isoformat()),
             "week": [planned((monday + timedelta(days=i)).isoformat()) for i in range(7)],

@@ -46,6 +46,8 @@ Download the updated integration through HACS, restart Home Assistant and reload
 
 ### Recipes and meal planning
 
+Recipe details can be opened from today, the weekly overview or the searchable recipe catalog. They include ingredients, ordered preparation instructions, notes, current rating, optional recipe link, number of registrations, latest registered date, freezer portions and the latest 30 registered meals. History is based on actual meal registrations, not planned dates. Instructions can be maintained using `upsert_recipe`; existing recipes without instructions remain unchanged.
+
 Planned meals can be moved to today by swapping two dates, with user confirmation. An empty day can be moved as well; preparation tasks, stock proposals and shopping references follow the meal. Completed meals and meals with recorded preparation or stock withdrawals cannot be swapped.
 
 A meal may have explicit `shopping_items` referencing exact names on the shared to-do list. The dashboard signals open linked shopping items and known shortages of explicitly linked stock articles. Unknown counts and unlinked ingredients are not treated as shortages. Checking off shopping items does not change stock automatically; future shortages are based on current stock, not predicted consumption.
@@ -66,9 +68,9 @@ At or below the minimum stock level, products can be added to the shopping list.
 
 Supported inventory adjustments and freezer withdrawals can be undone. Undo restores the previous record only if its current state still matches the recorded result. Manual absolute count edits and shopping actions are not included in the undo mechanism. The dashboard's undo history is retained until the card is reloaded; the backend maintains a bounded journal.
 
-### Storage locations and stock counts
+### Storage locations
 
-Stock articles have an optional `storage_location`: Kelder, Keuken, Koelkast or Vriezer. Existing articles without a location remain unassigned. Location and category can be filtered independently. Counting includes empty and unknown stock; each confirmed count updates the same stock quantity and does not create consumption history. The count progress is local to the current popup session.
+Stock articles have an optional `storage_location`: Kelder, Keuken, Koelkast or Vriezer. Existing articles without a location remain unassigned. Location and category can be filtered independently. Management includes empty and unknown stock, supports direct quantity changes and location filters. There is no separate counting mode.
 
 An optional client-side cellar-door shortcut opens the stock popup filtered to Kelder after an observed open-to-closed door transition lasting at least three seconds. Configure the card with `cellar_door_entity` and either `cellar_user_id` (preferred) or `cellar_user_name` (exact Home Assistant display name); alternatively set the preferences object `cellar_popup: {entity_id, user_id}` or `{entity_id, user_name}` via MCP. Both a door entity and matching authenticated user are required. No trigger on initial page load, hidden page, other popup, active meal edit or busy card. The automatically opened popup closes after 60 seconds of inactivity. It only works while the dashboard card is mounted; it does not navigate or wake the display. Manual navigation remains available and does not automatically change inventory.
 
@@ -150,7 +152,8 @@ All actions are in the `eetplanning` domain. Except for `get_data`, actions acce
 | Action | Payload and behavior |
 | --- | --- |
 | `get_data` | No payload. Returns the stored database as an action response. |
-| `upsert_recipe` | `recipe_id`, `name` for new recipes; optional `category`, `ingredients` (list of strings), `rating` (1–5 or null), `recipe_url` (HTTP(S) or null), `stock_items` (exact product names), `notes`. Unspecified existing fields are retained. |
+| `get_recipe` | `recipe_id`. Returns recipe details and recent registration history. |
+| `upsert_recipe` | `recipe_id`, `name` for new recipes; optional `category`, `ingredients` (list of strings), `instructions` (ordered list of strings), `rating` (1–5 or null), `recipe_url` (HTTP(S) or null), `stock_items` (exact product names), `notes`. Unspecified existing fields are retained. |
 | `set_plan` | `entries`: up to 31 objects with `date` (YYYY-MM-DD) and `recipe_id` or `label`. Recipe entries may include `thaw_items`, `pantry_items`, `stock_amounts`, `thaw_stock` and `shopping_items`. Only supplied dates are updated; completed dates cannot be changed. |
 | `swap_plan` | `first_date`, `second_date`, optional `expected_first` and `expected_second` (plan identities or null). Swaps complete entries without modifying inventory; only unstarted, unfinished dates from today onward. |
 | `finish_meal` | `date` (defaults to today), `recipe_id`, optional `rating`, `portions` (0–100, default 0). Requires a matching meal. |

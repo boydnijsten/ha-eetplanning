@@ -7,6 +7,7 @@ from homeassistant.core import SupportsResponse
 from homeassistant.exceptions import HomeAssistantError
 from .const import DOMAIN, CARD_URL
 from .storage import Database
+from .model import recipe_details
 
 OPS = ("upsert_recipe", "set_plan", "swap_plan", "finish_meal", "add_freezer", "consume_freezer", "set_preferences", "set_prep_task", "set_stock", "adjust_stock", "record_stock_use", "undo_inventory", "upsert_product", "add_product_to_stock", "delete_product", "delete_stock")
 
@@ -37,6 +38,15 @@ async def async_setup(hass, config):
             raise HomeAssistantError("Configure Eetplanning first")
         return db.get_data()
 
+    async def get_recipe(call):
+        db = hass.data.get(DOMAIN)
+        if db is None:
+            raise HomeAssistantError("Configure Eetplanning first")
+        try:
+            return recipe_details(db.get_data(), call.data["payload"]["recipe_id"])
+        except (ValueError, KeyError, TypeError) as err:
+            raise HomeAssistantError(str(err)) from err
+
     async def mutate(call):
         db = hass.data.get(DOMAIN)
         if db is None:
@@ -48,6 +58,8 @@ async def async_setup(hass, config):
 
     hass.services.async_register(DOMAIN, "get_data", get_data,
                                  schema=vol.Schema({}), supports_response=SupportsResponse.ONLY)
+    hass.services.async_register(DOMAIN, "get_recipe", get_recipe,
+                                 schema=vol.Schema({vol.Required("payload"): dict}), supports_response=SupportsResponse.ONLY)
     for operation in OPS:
         hass.services.async_register(DOMAIN, operation, mutate,
                                      schema=vol.Schema({vol.Required("payload"): dict}))

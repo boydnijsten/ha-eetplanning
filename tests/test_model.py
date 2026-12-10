@@ -121,6 +121,22 @@ class ModelTests(unittest.TestCase):
         result = model.change(result, "set_stock", {"name": "Pasta", "storage_location": None}, self.today)
         self.assertIsNone(result["stock"]["Pasta"]["storage_location"])
 
+    def test_recipe_details_history_instructions_and_freezer(self):
+        data = model.change(self.data, "upsert_recipe", {"recipe_id": "demo", "ingredients": ["Pasta"], "instructions": ["Cook pasta", "Serve"]}, self.today)
+        data = model.change(data, "set_plan", {"entries": [{"date": self.today, "recipe_id": "demo"}]}, self.today)
+        data = model.change(data, "finish_meal", {"date": self.today, "recipe_id": "demo", "rating": 5, "portions": 2}, self.today)
+        detail = model.recipe_details(data, "demo")
+        self.assertEqual(detail["instructions"], ["Cook pasta", "Serve"])
+        self.assertEqual(detail["times_registered"], 1)
+        self.assertEqual(detail["history"][0]["rating"], 5)
+        self.assertEqual(detail["last_registered"], self.today)
+        self.assertEqual(detail["freezer_portions"], 2)
+        self.assertEqual(model.snapshot(data, self.today)["recipe_catalog"][0]["recipe_id"], "demo")
+        with self.assertRaises(ValueError):
+            model.change(data, "upsert_recipe", {"recipe_id": "demo", "instructions": "invalid"}, self.today)
+        with self.assertRaises(ValueError):
+            model.recipe_details(data, "missing")
+
     def test_calendar_months(self):
         self.assertEqual(model.quality_date(self.today), "2026-04-30")
 
