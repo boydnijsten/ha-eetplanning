@@ -69,7 +69,11 @@ def quality_date(frozen):
     return date(year, month, min(d.day, monthrange(year, month)[1])).isoformat()
 
 
-def batch(data, recipe_id, portions, frozen_on, batch_id=None):
+def freezer_note(value):
+    return None if value is None or value == "" else string(value, 500)
+
+
+def batch(data, recipe_id, portions, frozen_on, batch_id=None, note=None):
     if recipe_id not in data["recipes"]:
         raise ValueError("Unknown recipe")
     integer(portions, 1, 100)
@@ -81,6 +85,8 @@ def batch(data, recipe_id, portions, frozen_on, batch_id=None):
         "recipe_id": recipe_id, "portions": portions, "frozen_on": frozen_on,
         "quality_date": quality_date(frozen_on),
     }
+    if note is not None:
+        data["freezer"][key]["note"] = freezer_note(note)
     return key
 
 
@@ -162,6 +168,15 @@ def legacy_product(data, name):
 def migrate(current):
     """One-time, idempotent migration. Preserve stock keys and all old data."""
     data = deepcopy(current)
+    # Import notes recorded by older clients before native batch notes existed.
+    notes = data.get("preferences", {}).get("freezer_batch_notes", {})
+    if isinstance(notes, dict):
+        for key in list(notes):
+            value = notes[key]
+            item = data.get("freezer", {}).get(key)
+            if item is not None and isinstance(value, str) and value.strip() and len(value) <= 500:
+                item.setdefault("note", value.strip())
+                del notes[key]
     if data.get("product_schema") == 1:
         return data
     products = data.setdefault("products", {})
@@ -675,6 +690,9 @@ def change(current, operation, p, today):
         if not planned or planned["recipe_id"] != rid:
             raise ValueError("Plan changed or no meal planned; refresh")
         portions = integer(p.get("portions", 0), 0, 100)
+        note = freezer_note(p.get("freezer_note"))
+        if note and not portions:
+            raise ValueError("A freezer note requires frozen portions")
         rating = p.get("rating")
         if rid is None:
             raise ValueError("Meals without a recipe do not need registration")
@@ -684,7 +702,7 @@ def change(current, operation, p, today):
             if rating is not None:
                 data["recipes"][rid]["rating"] = integer(rating, 1, 5)
             if portions:
-                batch(data, rid, portions, d, "meal-" + d)
+                batch(data, rid, portions, d, "meal-" + d, note)
         usage = p.get("stock_usage", [])
         if not isinstance(usage, list) or len(usage) > 100:
             raise ValueError("stock_usage must be a list")
@@ -698,7 +716,16 @@ def change(current, operation, p, today):
         frozen = day(p.get("frozen_on", today))
         if frozen > today:
             raise ValueError("Freezing date cannot be in the future")
-        batch(data, p["recipe_id"], p["portions"], frozen, p.get("batch_id"))
+        batch(data, p["recipe_id"], p["portions"], frozen, p.get("batch_id"), p.get("note"))
+    elif operation == "set_freezer_note":
+        key = string(p["batch_id"], 100)
+        if key not in data["freezer"]:
+            raise ValueError("Unknown freezer batch")
+        note = freezer_note(p.get("note"))
+        if note is None:
+            data["freezer"][key].pop("note", None)
+        else:
+            data["freezer"][key]["note"] = note
     elif operation == "consume_freezer":
         key = p["batch_id"]
         if key not in data["freezer"]:

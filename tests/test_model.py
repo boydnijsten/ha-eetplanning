@@ -137,6 +137,22 @@ class ModelTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             model.recipe_details(data, "missing")
 
+    def test_freezer_batch_note_and_legacy_migration(self):
+        data = model.change(self.data, "set_plan", {"entries": [{"date": self.today, "recipe_id": "demo"}]}, self.today)
+        data = model.change(data, "finish_meal", {"date": self.today, "recipe_id": "demo", "portions": 2, "freezer_note": "Without sausage"}, self.today)
+        key = "meal-" + self.today
+        self.assertEqual(model.snapshot(data, self.today)["freezer"][0]["note"], "Without sausage")
+        data = model.change(data, "set_freezer_note", {"batch_id": key, "note": "Add sausage separately"}, self.today)
+        self.assertEqual(data["freezer"][key]["portions"], 2)
+        self.assertEqual(data["freezer"][key]["note"], "Add sausage separately")
+        self.assertNotIn("note", data["history"][self.today])
+        data = model.change(data, "set_freezer_note", {"batch_id": key, "note": None}, self.today)
+        self.assertNotIn("note", data["freezer"][key])
+        data["preferences"]["freezer_batch_notes"] = {key: "Without sausage"}
+        migrated = model.migrate(data)
+        self.assertEqual(migrated["freezer"][key]["note"], "Without sausage")
+        self.assertEqual(migrated, model.migrate(migrated))
+
     def test_calendar_months(self):
         self.assertEqual(model.quality_date(self.today), "2026-04-30")
 

@@ -1,4 +1,4 @@
-const EETPLANNING_CARD_VERSION = "0.2.8";
+const EETPLANNING_CARD_VERSION = "0.2.9";
 const STORAGE_LOCATIONS=["Kelder","Keuken","Koelkast","Vriezer"];
 const STOCK_UNITS = ["stuk","fles","blik","pot","zak","pak","pakje","bakje","rol","doos","bol","tablet","verpakking","kg","g","liter","ml"];
 const PACK_UNITS = ["stuk","fles","blik","pot","zak","pak","rol","doos","verpakking","sixpack","multipack","tray","krat","bundel"];
@@ -108,7 +108,7 @@ class EetplanningCard extends HTMLElement {
     this.cellarObservation=null;this.autoCellar=false;this.cellarTimer=null;
   }
   disconnectedCallback(){this.stopCellarTimer();this.cellarObservation=null;}
-  resetForm() { this.rating=null; this.portions=0; this.edit=false; this.details=false; this.mealUsage=null; this.mealPick=""; }
+  resetForm() { this.rating=null; this.portions=0; this.freezerNote=""; this.edit=false; this.details=false; this.mealUsage=null; this.mealPick=""; }
   static getStubConfig() { return {entity:"sensor.eetplanning_vandaag",shopping_entity:"todo.eetplanning_boodschappen"}; }
   setConfig(config) {
     this.config={...EetplanningCard.getStubConfig(),...config};
@@ -281,7 +281,7 @@ class EetplanningCard extends HTMLElement {
       if(!r||r.quantity==null||!Number.isFinite(amount)||amount<=0||amount>r.quantity||Math.abs(amount*1000-Math.round(amount*1000))>0.00001){this.error="Controleer voorraadverbruik: "+name;this.render();return;}
       usage.push({name,amount,expected:{quantity:r.quantity,unit:r.unit}});
     }
-    this.call("finish_meal",{date:t.date,recipe_id:t.recipe_id,rating:t.rating==null?this.rating:null,portions:this.portions,stock_usage:usage});
+    this.call("finish_meal",{date:t.date,recipe_id:t.recipe_id,rating:t.rating==null?this.rating:null,portions:this.portions,freezer_note:this.portions?this.freezerNote.trim()||null:null,stock_usage:usage});
   }
   async call(service,payload) {
     if(this.busy) return;
@@ -922,11 +922,12 @@ class EetplanningCard extends HTMLElement {
       const tile=this.button("",()=>this.call("consume_freezer",{batch_id:id,portions:1}),q===0,"product-tile freezer-tile"+(q===0?" empty":""));
       tile.dataset.key=id;
       tile.style.setProperty("--cat",this.categoryMeta("Diepvries")[1]);
-      tile.setAttribute("aria-label",batch.name+", "+q+" porties");
+      tile.setAttribute("aria-label",batch.name+", "+q+" porties"+(batch.note?", "+batch.note:""));if(batch.note)tile.title=batch.note;
       tile.append(this.node("span",batch.name,"product-name"),this.node("strong",String(q),"take-count"),
         this.node("span","Ingevroren "+batch.frozen_on,"small"),
         this.node("span","Richtdatum "+batch.quality_date,"small"),
         this.node("span",q===0?"Op":expiring.has(id)?"Binnenkort gebruiken":"Tik om te pakken",expiring.has(id)&&q>0?"small warn":"small"));
+      if(batch.note){const note=this.node("span",batch.note,"freezer-note");tile.insertBefore(note,tile.children[2]);tile.classList.add("has-note");}
       grid.append(tile);
     }
     if(!this.freezerSession.size) results.append(this.node("div","Geen porties op voorraad","small"));
@@ -1330,6 +1331,7 @@ class EetplanningCard extends HTMLElement {
       .freezer-tile{height:150px;min-height:150px;align-items:center;justify-content:center;text-align:center;padding:6px;gap:3px;touch-action:manipulation}
       .freezer-tile .product-name{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;line-height:1.2}
       .freezer-tile .small{font-size:11px;white-space:nowrap}
+      .freezer-tile.has-note{height:auto;min-height:180px}.freezer-note{font-size:12px;line-height:1.3;white-space:normal;overflow-wrap:anywhere;color:var(--primary-text-color);font-weight:500;max-width:100%}
       .shopping-tile{height:92px;min-height:92px;align-items:center;justify-content:center;text-align:center;padding:6px;gap:3px;touch-action:manipulation}
       .shopping-tile ha-icon{color:var(--cat);--mdc-icon-size:22px;flex-shrink:0}
       .take-tile .product-name,.shopping-tile .product-name{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;line-height:16px}
@@ -1424,7 +1426,9 @@ class EetplanningCard extends HTMLElement {
           this.button("−",()=>{this.portions--;this.render();},this.portions===0,"step"),
           this.node("strong",String(this.portions),"count"),
           this.button("+",()=>{this.portions++;this.render();},this.portions>=100,"step"));
-        card.append(row,this.button("Opslaan",()=>this.saveMeal(t),false,"primary full"));
+        card.append(row);
+        if(this.portions>0){const label=this.node("label",undefined,"stock-edit-field");label.append(this.node("span","Notitie ingevroren porties (optioneel)","small"));const input=this.node("textarea");input.rows=2;input.maxLength=500;input.placeholder="Bijv. zonder rookworst";input.value=this.freezerNote;input.setAttribute("aria-label","Notitie ingevroren porties");input.oninput=ev=>{this.freezerNote=ev.currentTarget.value;};label.append(input);card.append(label);}
+        card.append(this.button("Opslaan",()=>this.saveMeal(t),false,"primary full"));
       } else if(canRegister) {
         for(const task of t.prep||[]) {
           const b=this.button("",()=>this.call("set_prep_task",{date:t.date,recipe_id:t.recipe_id,kind:task.kind,item:task.item,done:!task.done}),false,"check-item"+(task.done?" checked":""));

@@ -126,7 +126,7 @@ The frontend provides standard unit choices. API clients should supply consisten
 
 ### Freezer inventory
 
-Frozen meals are tracked by batch, recipe, portion count and original freezing date. A quality date is calculated three calendar months after freezing. The warning sensor counts portions whose quality date is within 14 days or has passed. These dates are quality guidance, not a determination that food is unsafe.
+Frozen meals are tracked by batch, recipe, portion count and original freezing date. Optional batch notes describe deviations from the recipe (for example missing accompaniments); notes are displayed on freezer tiles, can be entered at meal completion, and can be edited independently via `set_freezer_note`. They do not change the recipe or meal history. A quality date is calculated three calendar months after freezing. The warning sensor counts portions whose quality date is within 14 days or has passed. These dates are quality guidance, not a determination that food is unsafe.
 
 Portions can be withdrawn individually. Undo can restore the original batch and dates, including when its last portion was withdrawn.
 
@@ -166,6 +166,7 @@ All actions are in the `eetplanning` domain. Except for `get_data`, actions acce
 | `adjust_stock` | `name`, and one of `delta` (signed stock quantity), `steps` (signed integer) or `packages` (signed integer) or `portions` (signed integer; requires portion size). Requires known stock and cannot result in negative quantities. Optional `undo_id`. |
 | `record_stock_use` | `date`, `recipe_id`, `name`, `mode` (use or empty), optional `amount` (defaults to product step), optional `undo_id`. Today's unfinished meal only; repeated use of the same product is rejected. |
 | `add_freezer` | `recipe_id`, `portions` (1–100), optional `frozen_on` and `batch_id`. |
+| `set_freezer_note` | `batch_id`, `note` (up to 500 characters or null to clear). Updates batch-specific text only. |
 | `consume_freezer` | `batch_id`, optional `portions` (default 1), optional `undo_id`. |
 | `undo_inventory` | `undo_id` from a successful adjust_stock, record_stock_use or consume_freezer action. An action can only be undone once. |
 | `set_preferences` | `preferences`: object merged at the top level. |
