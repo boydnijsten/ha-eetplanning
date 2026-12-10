@@ -1,4 +1,4 @@
-const EETPLANNING_CARD_VERSION = "0.3.0";
+const EETPLANNING_CARD_VERSION = "0.3.1";
 const STORAGE_LOCATIONS=["Kelder","Keuken","Koelkast","Vriezer"];
 const STOCK_UNITS = ["stuk","fles","blik","pot","zak","pak","pakje","bakje","rol","doos","bol","tablet","verpakking","kg","g","liter","ml"];
 const PACK_UNITS = ["stuk","fles","blik","pot","zak","pak","rol","doos","verpakking","sixpack","multipack","tray","krat","bundel"];
@@ -1194,22 +1194,40 @@ class EetplanningCard extends HTMLElement {
     card.append(this.node("div",count+" nog te halen","small"));
     card.append(this.button("+ Boodschappen toevoegen",()=>this.openPopup("shopping"),false,"primary full"));
     card.append(this.button("Voorraad beheren",()=>this.openPopup("stock","manage"),false,"full"));
+    const toolbar=this.node("div",undefined,"shopping-list-toolbar");
+    const toggle=this.button("",()=>{this.shoppingShowNotes=!this.shoppingShowNotes;this.render();},false,"back shopping-notes-toggle");
+    toggle.append(this.icon(this.shoppingShowNotes?"text-box-outline":"text-box-off-outline"),this.node("span",this.shoppingShowNotes?"Details verbergen":"Details tonen"));
+    toggle.setAttribute("aria-pressed",String(Boolean(this.shoppingShowNotes)));
+    toolbar.append(toggle);card.append(toolbar);
+    // Descriptions normally contain product notes, not group names. Only
+    // explicitly marked groups and the built-in favorites label are headings.
     const groups=new Map();
-    for(const item of this.shoppingItems) {
-      const group=item.description?.trim()||"Overig";
-      if(!groups.has(group)) groups.set(group,[]);
-      groups.get(group).push(item);
+    for(const item of this.shoppingItems){
+      const raw=(item.description||"").trim();
+      const lines=raw.split(/\r?\n/);
+      const explicit=lines[0]?.match(/^Groep:\s*(.+)$/i);
+      const group=explicit?explicit[1].trim():raw==="Vaste boodschappen"?raw:"";
+      const note=explicit?lines.slice(1).join("\n").trim():group?"":raw;
+      if(!groups.has(group))groups.set(group,[]);
+      groups.get(group).push({item,note});
     }
-    for(const [group,items] of groups) {
-      card.append(this.node("div",group,"shopping-group"));
-      for(const item of items) {
+    const list=this.node("div",undefined,"shopping-list");
+    for(const [group,items] of groups){
+      if(group)list.append(this.node("div",group,"shopping-group"));
+      for(const {item,note} of items){
         const done=item.status==="completed";
-        const b=this.button("",()=>this.shoppingAction("update_item",{item:item.uid,status:done?"needs_action":"completed"}),!item.uid||this.shoppingLoading,"check-item"+(done?" checked":""));
+        const b=this.button("",()=>this.shoppingAction("update_item",{item:item.uid,status:done?"needs_action":"completed"}),!item.uid||this.shoppingLoading,"check-item shopping-check"+(done?" checked":""));
         b.setAttribute("role","checkbox");b.setAttribute("aria-checked",String(done));
-        b.append(this.icon(done?"checkbox-marked":"checkbox-blank-outline"),this.node("span",item.summary||""));
-        card.append(b);
+        b.append(this.icon(done?"checkbox-marked":"checkbox-blank-outline"));
+        const label=this.node("div",undefined,"shopping-label");
+        label.append(this.node("span",item.summary||"","shopping-name"));
+        if(note&&this.shoppingShowNotes)label.append(this.node("span",note,"shopping-note small"));
+        b.append(label);
+        if(note&&!this.shoppingShowNotes)b.title=note;
+        list.append(b);
       }
     }
+    card.append(list);
 
   }
   render() {
@@ -1261,6 +1279,8 @@ class EetplanningCard extends HTMLElement {
       a.link ha-icon{--mdc-icon-size:17px}
       .ingredients{margin:4px 0;padding-inline-start:18px;font-size:13px}
       .shopping-group{font-size:12px;color:var(--secondary-text-color);font-weight:600;margin:12px 0 2px;white-space:pre-line}
+      .shopping-list-toolbar{display:flex;justify-content:flex-end;margin:5px 0 2px}.shopping-notes-toggle{display:flex;align-items:center;gap:5px;font-size:12px;min-height:32px;padding:4px 8px}.shopping-notes-toggle ha-icon{--mdc-icon-size:16px}
+      .shopping-list{display:flex;flex-direction:column;gap:0}.shopping-list .shopping-check{min-height:42px;padding:5px 2px;margin:0;align-items:center}.shopping-label{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}.shopping-name{line-height:1.35}.shopping-note{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.35}.shopping-list .shopping-group{margin:8px 0 2px}
       .check-item{display:flex;gap:8px;align-items:center;text-align:left;width:100%;background:transparent;border-radius:8px;padding:4px 2px;min-height:44px}
       .check-item ha-icon{flex:none;color:var(--primary-color);--mdc-icon-size:22px}
       .check-item span{overflow-wrap:anywhere}
