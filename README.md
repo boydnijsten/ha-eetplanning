@@ -54,6 +54,8 @@ entity: sensor.eetplanning_vandaag
 ```
 
 
+Recipes may specify a base serving count and structured ingredient amounts (name, quantity, unit and optional non-scaling flag). The recipe editor can update these quantities and preparation steps. The serving selector scales ingredient quantities for display only, without modifying the stored recipe, meal plan, shopping list or inventory. Legacy text ingredients remain readable and are not automatically parsed. Structured ingredients regenerate the compatibility text list.
+
 Recipe details can be opened from today, the weekly overview or the searchable recipe catalog. They include ingredients, ordered preparation instructions, notes, current rating, optional recipe link, number of registrations, latest registered date, freezer portions and the latest 30 registered meals. History is based on actual meal registrations, not planned dates. Instructions can be maintained using `upsert_recipe`; existing recipes without instructions remain unchanged.
 
 Planned meals can be moved to today by swapping two dates, with user confirmation. An empty day can be moved as well; preparation tasks, stock proposals and shopping references follow the meal. Completed meals and meals with recorded preparation or stock withdrawals cannot be swapped.
@@ -161,7 +163,7 @@ All actions are in the `eetplanning` domain. Except for `get_data`, actions acce
 | --- | --- |
 | `get_data` | No payload. Returns the stored database as an action response. |
 | `get_recipe` | `recipe_id`. Returns recipe details and recent registration history. |
-| `upsert_recipe` | `recipe_id`, `name` for new recipes; optional `category`, `ingredients` (list of strings), `instructions` (ordered list of strings), `rating` (1–5 or null), `recipe_url` (HTTP(S) or null), `stock_items` (exact product names), `notes`. Unspecified existing fields are retained. |
+| `upsert_recipe` | `recipe_id`, `name` for new recipes; optional `category`, `ingredients` (legacy list of strings), `base_servings` (1–100 or null), `ingredient_amounts` (list of objects with name, quantity or null, unit or null, scale boolean), `instructions` (ordered list of strings), `rating` (1–5 or null), `recipe_url` (HTTP(S) or null), `stock_items` (exact product names), `notes`. Unspecified existing fields are retained. |
 | `set_plan` | `entries`: up to 31 objects with `date` (YYYY-MM-DD) and `recipe_id` or `label`. Recipe entries may include `thaw_items`, `pantry_items`, `stock_amounts`, `thaw_stock` and `shopping_items`. Only supplied dates are updated; completed dates cannot be changed. |
 | `schedule_recipe` | `date`, `recipe_id`, `expected` (current plan identity or null), `replace: true` to replace an existing meal. Prevents stale or unsafe changes. |
 | `swap_plan` | `first_date`, `second_date`, optional `expected_first` and `expected_second` (plan identities or null). Swaps complete entries without modifying inventory; only unstarted, unfinished dates from today onward. |

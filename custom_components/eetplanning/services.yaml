@@ -11,7 +11,7 @@ get_recipe:
         object:
 upsert_recipe:
   name: Save recipe
-  description: "Payload: recipe_id, name, category, ingredients (list of strings), instructions (ordered list of preparation steps), rating (1–5 or null), recipe_url (optional HTTP(S) link or null), stock_items (list of exact stock product names), stock_amounts (object mapping article names to proposed quantities), notes. Existing unspecified fields are retained."
+  description: "Payload: recipe_id, name, category, ingredients (legacy list of strings), base_servings (1–100 or null), ingredient_amounts (list of objects with name, quantity or null, unit or null, scale boolean; quantities refer to base_servings and regenerate ingredient text), instructions (ordered list of preparation steps), rating (1–5 or null), recipe_url (optional HTTP(S) link or null), stock_items (list of exact stock product names), stock_amounts (object mapping article names to proposed quantities), notes. Existing unspecified fields are retained."
   fields:
     payload:
       required: true

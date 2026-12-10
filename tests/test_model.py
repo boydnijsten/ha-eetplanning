@@ -170,6 +170,21 @@ class ModelTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             model.change(result, "schedule_recipe", {"date": self.today, "recipe_id": "other", "expected": {"recipe_id": "demo", "label": None}, "replace": True}, self.today)
 
+    def test_structured_recipe_ingredients(self):
+        rows = [{"name": "Pasta", "quantity": 200, "unit": "g"}, {"name": "Salt", "quantity": None, "scale": False}]
+        data = model.change(self.data, "upsert_recipe", {"recipe_id": "demo", "base_servings": 2, "ingredient_amounts": rows}, self.today)
+        detail = model.recipe_details(data, "demo")
+        self.assertEqual(detail["base_servings"], 2)
+        self.assertEqual(detail["ingredients"], ["200 g Pasta", "Salt"])
+        self.assertEqual(detail["ingredient_amounts"][0]["quantity"], 200)
+        self.assertFalse(detail["ingredient_amounts"][1]["scale"])
+        with self.assertRaises(ValueError):
+            model.change(data, "upsert_recipe", {"recipe_id": "demo", "ingredients": ["Other"]}, self.today)
+        with self.assertRaises(ValueError):
+            model.change(data, "upsert_recipe", {"recipe_id": "demo", "base_servings": None}, self.today)
+        result = model.change(data, "upsert_recipe", {"recipe_id": "demo", "rating": 4}, self.today)
+        self.assertEqual(model.recipe_details(result, "demo")["ingredient_amounts"], detail["ingredient_amounts"])
+
     def test_calendar_months(self):
         self.assertEqual(model.quality_date(self.today), "2026-04-30")
 

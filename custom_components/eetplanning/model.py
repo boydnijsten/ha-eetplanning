@@ -595,6 +595,16 @@ def change(current, operation, p, today):
             if not isinstance(items, list) or len(items) > 100:
                 raise ValueError("Ingredients must be a list of strings")
             r["ingredients"] = [string(i) for i in items]
+        if "ingredients" in p and old.get("ingredient_amounts") and "ingredient_amounts" not in p and r["ingredients"] != old.get("ingredients"):
+            raise ValueError("Update ingredient_amounts instead of replacing structured ingredients with text")
+        if "base_servings" in p:
+            r["base_servings"] = None if p["base_servings"] is None else integer(p["base_servings"], 1, 100)
+        if "ingredient_amounts" in p:
+            r["ingredient_amounts"] = ingredient_rows(p["ingredient_amounts"])
+            if r["ingredient_amounts"]:
+                r["ingredients"] = [ingredient_text(row) for row in r["ingredient_amounts"]]
+        if any(row.get("quantity") is not None and row.get("scale", True) for row in r.get("ingredient_amounts", [])) and r.get("base_servings") is None:
+            raise ValueError("Scalable ingredient quantities require base_servings")
         if "instructions" in p:
             instructions = p["instructions"]
             if not isinstance(instructions, list) or len(instructions) > 100:
@@ -941,6 +951,32 @@ def change(current, operation, p, today):
     return data
 
 
+def ingredient_rows(value):
+    if not isinstance(value, list) or len(value) > 100:
+        raise ValueError("ingredient_amounts must be a list of up to 100 ingredients")
+    result = []
+    for row in value:
+        if not isinstance(row, dict):
+            raise ValueError("Expected an ingredient object")
+        name = string(row["name"], 500)
+        amount = row.get("quantity")
+        unit = row.get("unit")
+        scale = row.get("scale", True)
+        if type(scale) is not bool:
+            raise ValueError("scale must be boolean")
+        if amount is not None:
+            amount = stock_number(amount, 0.001)
+        unit = None if unit in (None, "") else string(unit, 32)
+        result.append({"name": name, "quantity": amount, "unit": unit, "scale": scale})
+    return result
+
+
+def ingredient_text(row):
+    if row["quantity"] is None:
+        return row["name"]
+    return " ".join(str(x) for x in (row["quantity"], row["unit"], row["name"]) if x is not None)
+
+
 def recipe_details(data, recipe_id):
     recipe_id = string(recipe_id, 64)
     recipe = data.get("recipes", {}).get(recipe_id)
@@ -955,6 +991,7 @@ def recipe_details(data, recipe_id):
     return {
         "recipe_id": recipe_id, "name": recipe["name"], "category": recipe.get("category"),
         "rating": recipe.get("rating"), "ingredients": deepcopy(recipe.get("ingredients", [])),
+        "base_servings": recipe.get("base_servings"), "ingredient_amounts": deepcopy(recipe.get("ingredient_amounts", [])),
         "instructions": deepcopy(recipe.get("instructions", [])), "notes": recipe.get("notes"),
         "recipe_url": recipe.get("recipe_url"), "times_registered": len(history),
         "last_registered": history[0]["date"] if history else None,
