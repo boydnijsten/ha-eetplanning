@@ -68,6 +68,8 @@ Supported inventory adjustments and freezer withdrawals can be undone. Undo rest
 
 ### Product library
 
+Library products and stock articles can be deleted independently after confirmation in management. Deleting a library product does not change stock counts. Deleting a stock article unlinks its products, removes its stock references and invalidates related inventory undo operations; recipe ingredients, shopping to-do items and completed meals are retained. Stock already withdrawn for an unfinished meal must be resolved first.
+
 The product library stores specific items independently of stock. Multiple products can link to one stock article using its exact name; products with no link can be used as shopping references without managing inventory. Linking or creating a stock article does not increment its quantity. A newly created article starts with unknown quantity. Set an explicit stock quantity per purchase pack where needed to translate purchased products to stock units; the integration does not process purchases automatically.
 
 Each product has a stable `product_id`, `name`, nullable `stock_name`, optional `stock_quantity_per_package`, category, brand, product text, reference URL, EAN, product unit, package size and price, comparison unit and size, comparison group, and `receipt_aliases` (list of strings). Receipt aliases are reference data only. Optional `receipt_size_text` and `receipt_reference_price` preserve receipt reference information separately from normal prices. External clients interpret ambiguous receipts and recommend products; the user decides.
@@ -149,6 +151,8 @@ All actions are in the `eetplanning` domain. Except for `get_data`, actions acce
 | `set_prep_task` | `date`, `recipe_id`, `kind` (thaw_items or pantry_items), `item`, `done` (boolean). Today's unfinished meal only. |
 | `set_stock` | `name`, optional `new_name` (rename without merging), and stock fields from the table above. Omitted fields retain their existing values. Use product actions for specific product metadata. |
 | `upsert_product` | `product_id`, `name` for new entries; optional product fields and `receipt_aliases`, `stock_name` (existing article or null), `stock_quantity_per_package`. No inventory changes. |
+| `delete_product` | `product_id`, optional `expected_name`. Deletes a specific product, not inventory. |
+| `delete_stock` | `name`, `confirm: true`, optional `expected_quantity`, `expected_unit`. Removes stock article, unlinks products and inventory references. |
 | `add_product_to_stock` | `product_id`, `stock_name`, optional `unit`, optional `stock_quantity_per_package`. Links to an existing article or creates one with unknown quantity. |
 | `adjust_stock` | `name`, and one of `delta` (signed stock quantity), `steps` (signed integer) or `packages` (signed integer) or `portions` (signed integer; requires portion size). Requires known stock and cannot result in negative quantities. Optional `undo_id`. |
 | `record_stock_use` | `date`, `recipe_id`, `name`, `mode` (use or empty), optional `amount` (defaults to product step), optional `undo_id`. Today's unfinished meal only; repeated use of the same product is rejected. |

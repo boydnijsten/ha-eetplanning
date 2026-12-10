@@ -313,6 +313,70 @@ def add_product_to_stock(data, p):
     update_product(data, {"product_id": key, "stock_name": name, "stock_quantity_per_package": conversion})
 
 
+def delete_product(data, p):
+    key = string(p["product_id"], 100)
+    product = product_record(data, key)
+    if "expected_name" in p and product["name"] != p["expected_name"]:
+        raise ValueError("Product changed; refresh")
+    # Legacy stock metadata is a compatibility copy, not a second product.
+    # Remove that copy when its original library product is deleted.
+    if key.startswith("legacy-"):
+        for name, raw in data.get("stock", {}).items():
+            if isinstance(raw, dict) and (key == product_key("legacy", name) or product.get("stock_name") == name):
+                for field in PRODUCT_METADATA:
+                    raw[field] = None
+    del data["products"][key]
+
+
+def delete_stock(data, p, today):
+    name = string(p["name"], 100)
+    if name not in stock_names(data):
+        raise ValueError("Unknown stock article")
+    if p.get("confirm") is not True:
+        raise ValueError("Explicit confirmation required")
+    record = stock_record(data, name)
+    if "expected_quantity" in p and record["quantity"] != p["expected_quantity"]:
+        raise ValueError("Stock quantity changed; review before deleting")
+    if "expected_unit" in p and record["unit"] != p["expected_unit"]:
+        raise ValueError("Stock unit changed; review before deleting")
+    # Preserve finished meals and prevent removing inventory involved in an unfinished
+    # withdrawal, including a linked thaw task that was already checked.
+    for when, entry in data.get("plan", {}).items():
+        if when in data.get("history", {}) or when < today:
+            continue
+        if name in entry.get("stock_used", {}) or any(
+            link.get("name") == name and task in entry.get("thaw_items_done", [])
+            for task, link in entry.get("thaw_stock", {}).items()
+        ):
+            raise ValueError("Stock already withdrawn for an unfinished meal; correct or finish that meal first")
+    for product in data.get("products", {}).values():
+        if product.get("stock_name") == name:
+            product["stock_name"] = None
+            product["stock_quantity_per_package"] = None
+    prefs = data.get("preferences", {})
+    for field in ("standard_pantry", "shopping_favorites"):
+        if isinstance(prefs.get(field), list):
+            prefs[field] = [x for x in prefs[field] if x != name]
+    # Remove only inventory references; keep recipe ingredients and preparation text.
+    for recipe in data.get("recipes", {}).values():
+        if isinstance(recipe.get("stock_items"), list):
+            recipe["stock_items"] = [x for x in recipe["stock_items"] if x != name]
+        recipe.get("stock_amounts", {}).pop(name, None)
+    for when, entry in data.get("plan", {}).items():
+        if when in data.get("history", {}) or when < today:
+            continue
+        entry.get("stock_amounts", {}).pop(name, None)
+        links = entry.get("thaw_stock", {})
+        for task in list(links):
+            if links[task].get("name") == name:
+                del links[task]
+    # An old inventory undo must never recreate a deleted article.
+    for action in data.get("undo_log", {}).values():
+        if action.get("type") != "freezer" and action.get("key") == name:
+            action["invalidated"] = True
+    data.setdefault("stock", {}).pop(name, None)
+
+
 def rename_stock(data, name, new_name):
     new_name = string(new_name, 100)
     if new_name == name:
@@ -473,7 +537,7 @@ def change(current, operation, p, today):
         token = string(p["undo_id"], 64)
         log = data.get("undo_log", {})
         action = log.get(token)
-        if not action or action.get("undone"):
+        if not action or action.get("undone") or action.get("invalidated"):
             raise ValueError("This action cannot be undone again")
         if action["type"] == "freezer":
             key = action["key"]
@@ -482,6 +546,8 @@ def change(current, operation, p, today):
             data["freezer"][key] = deepcopy(action["before"])
         else:
             name = action["key"]
+            if name not in stock_names(data):
+                raise ValueError("Stock article no longer exists")
             if stock_record(data, name) != stock_record({"stock": {name: action["after"]}}, name):
                 raise ValueError("Stock changed; undo the later action first")
             if action["type"] == "meal":
@@ -666,6 +732,10 @@ def change(current, operation, p, today):
             completed.append(p["item"])
         elif not p["done"] and p["item"] in completed:
             completed.remove(p["item"])
+    elif operation == "delete_product":
+        delete_product(data, p)
+    elif operation == "delete_stock":
+        delete_stock(data, p, today)
     elif operation == "upsert_product":
         update_product(data, p)
     elif operation == "add_product_to_stock":

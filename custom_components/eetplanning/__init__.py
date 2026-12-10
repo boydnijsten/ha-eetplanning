@@ -8,7 +8,7 @@ from homeassistant.exceptions import HomeAssistantError
 from .const import DOMAIN, CARD_URL
 from .storage import Database
 
-OPS = ("upsert_recipe", "set_plan", "swap_plan", "finish_meal", "add_freezer", "consume_freezer", "set_preferences", "set_prep_task", "set_stock", "adjust_stock", "record_stock_use", "undo_inventory", "upsert_product", "add_product_to_stock")
+OPS = ("upsert_recipe", "set_plan", "swap_plan", "finish_meal", "add_freezer", "consume_freezer", "set_preferences", "set_prep_task", "set_stock", "adjust_stock", "record_stock_use", "undo_inventory", "upsert_product", "add_product_to_stock", "delete_product", "delete_stock")
 
 
 class CardView(HomeAssistantView):

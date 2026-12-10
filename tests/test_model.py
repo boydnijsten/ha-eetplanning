@@ -70,6 +70,44 @@ class ModelTests(unittest.TestCase):
         self.assertNotIn(later, result["plan"])
         self.assertEqual(result["plan"][self.today]["recipe_id"], "demo")
 
+    def test_delete_library_product_keeps_stock(self):
+        data = model.change(self.data, "set_stock", {"name": "Salad", "quantity": 2, "unit": "bakje", "brand": "Brand"}, self.today)
+        legacy = next(iter(data["products"]))
+        data = model.change(data, "upsert_product", {"product_id": "variant", "name": "Other", "stock_name": "Salad", "receipt_aliases": ["Other"]}, self.today)
+        result = model.change(data, "delete_product", {"product_id": legacy}, self.today)
+        self.assertNotIn(legacy, result["products"])
+        self.assertEqual(result["stock"]["Salad"]["quantity"], 2)
+        self.assertEqual(result["products"]["variant"]["stock_name"], "Salad")
+        self.assertIsNone(result["stock"]["Salad"]["brand"])
+        self.assertEqual(model.migrate(result), result)
+
+    def test_delete_stock_unlinks_products_and_prevents_old_undo(self):
+        data = model.change(self.data, "set_stock", {"name": "Salad", "quantity": 2, "unit": "bakje", "brand": "Brand"}, self.today)
+        data = model.change(data, "set_preferences", {"preferences": {"standard_pantry": ["Salad"], "shopping_favorites": ["Salad"]}}, self.today)
+        data = model.change(data, "upsert_recipe", {"recipe_id": "demo", "ingredients": ["Salad"], "stock_items": ["Salad"], "stock_amounts": {"Salad": 1}}, self.today)
+        data = model.change(data, "adjust_stock", {"name": "Salad", "steps": -1, "undo_id": "old"}, self.today)
+        with self.assertRaises(ValueError):
+            model.change(data, "delete_stock", {"name": "Salad"}, self.today)
+        with self.assertRaises(ValueError):
+            model.change(data, "delete_stock", {"name": "Salad", "confirm": True, "expected_quantity": 2}, self.today)
+        result = model.change(data, "delete_stock", {"name": "Salad", "confirm": True, "expected_quantity": 1}, self.today)
+        self.assertNotIn("Salad", model.stock_names(result))
+        self.assertEqual(result["recipes"]["demo"]["ingredients"], ["Salad"])
+        self.assertEqual(result["recipes"]["demo"]["stock_items"], [])
+        self.assertEqual(result["recipes"]["demo"]["stock_amounts"], {})
+        self.assertIsNone(next(iter(result["products"].values()))["stock_name"])
+        with self.assertRaises(ValueError):
+            model.change(result, "undo_inventory", {"undo_id": "old"}, self.today)
+
+    def test_delete_stock_blocks_active_meal_withdrawal(self):
+        data = model.change(self.data, "set_stock", {"name": "Salad", "quantity": 2}, self.today)
+        data = model.change(data, "upsert_recipe", {"recipe_id": "demo", "stock_items": ["Salad"]}, self.today)
+        data = model.change(data, "set_plan", {"entries": [{"date": self.today, "recipe_id": "demo"}]}, self.today)
+        data = model.change(data, "record_stock_use", {"date": self.today, "recipe_id": "demo", "name": "Salad", "mode": "use"}, self.today)
+        with self.assertRaises(ValueError):
+            model.change(data, "delete_stock", {"name": "Salad", "confirm": True}, self.today)
+        self.assertEqual(data["stock"]["Salad"]["quantity"], 1)
+
     def test_calendar_months(self):
         self.assertEqual(model.quality_date(self.today), "2026-04-30")
 

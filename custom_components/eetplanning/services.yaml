@@ -114,3 +114,20 @@ add_product_to_stock:
       required: true
       selector:
         object:
+
+delete_product:
+  name: Delete a library product
+  description: "Payload: product_id, optional expected_name. Removes the specific product and its aliases, not the linked stock article or quantity. Legacy duplicate product metadata is cleared where applicable."
+  fields:
+    payload:
+      required: true
+      selector:
+        object:
+delete_stock:
+  name: Delete a stock article
+  description: "Payload: name, confirm (true), optional expected_quantity and expected_unit. Removes the article and its inventory references; linked library products remain unlinked. Blocks articles already withdrawn for an unfinished meal. Recipe ingredients, completed meals and shopping to-do items remain unchanged."
+  fields:
+    payload:
+      required: true
+      selector:
+        object:
