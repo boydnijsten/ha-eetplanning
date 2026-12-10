@@ -46,6 +46,14 @@ Download the updated integration through HACS, restart Home Assistant and reload
 
 ### Recipes and meal planning
 
+An independent Lovelace card (`type: custom:eetplanning-recipes-card`) uses the same JavaScript resource and meal sensor as the daily card. Browse recipes by search, category or rating, open details and schedule a recipe on a chosen date. Replacing an existing meal requires confirmation; completed and started meals are protected. Scheduling does not automatically add shopping items or deduct stock. The separate recipe card does not run the cellar-door shortcut.
+
+```yaml
+type: custom:eetplanning-recipes-card
+entity: sensor.eetplanning_vandaag
+```
+
+
 Recipe details can be opened from today, the weekly overview or the searchable recipe catalog. They include ingredients, ordered preparation instructions, notes, current rating, optional recipe link, number of registrations, latest registered date, freezer portions and the latest 30 registered meals. History is based on actual meal registrations, not planned dates. Instructions can be maintained using `upsert_recipe`; existing recipes without instructions remain unchanged.
 
 Planned meals can be moved to today by swapping two dates, with user confirmation. An empty day can be moved as well; preparation tasks, stock proposals and shopping references follow the meal. Completed meals and meals with recorded preparation or stock withdrawals cannot be swapped.
@@ -155,6 +163,7 @@ All actions are in the `eetplanning` domain. Except for `get_data`, actions acce
 | `get_recipe` | `recipe_id`. Returns recipe details and recent registration history. |
 | `upsert_recipe` | `recipe_id`, `name` for new recipes; optional `category`, `ingredients` (list of strings), `instructions` (ordered list of strings), `rating` (1–5 or null), `recipe_url` (HTTP(S) or null), `stock_items` (exact product names), `notes`. Unspecified existing fields are retained. |
 | `set_plan` | `entries`: up to 31 objects with `date` (YYYY-MM-DD) and `recipe_id` or `label`. Recipe entries may include `thaw_items`, `pantry_items`, `stock_amounts`, `thaw_stock` and `shopping_items`. Only supplied dates are updated; completed dates cannot be changed. |
+| `schedule_recipe` | `date`, `recipe_id`, `expected` (current plan identity or null), `replace: true` to replace an existing meal. Prevents stale or unsafe changes. |
 | `swap_plan` | `first_date`, `second_date`, optional `expected_first` and `expected_second` (plan identities or null). Swaps complete entries without modifying inventory; only unstarted, unfinished dates from today onward. |
 | `finish_meal` | `date` (defaults to today), `recipe_id`, optional `rating`, `portions` (0–100, default 0). Requires a matching meal. |
 | `set_prep_task` | `date`, `recipe_id`, `kind` (thaw_items or pantry_items), `item`, `done` (boolean). Today's unfinished meal only. |

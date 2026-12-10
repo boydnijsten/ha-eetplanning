@@ -153,6 +153,23 @@ class ModelTests(unittest.TestCase):
         self.assertEqual(migrated["freezer"][key]["note"], "Without sausage")
         self.assertEqual(migrated, model.migrate(migrated))
 
+    def test_schedule_recipe_requires_explicit_replace_and_preserves_started(self):
+        data = model.change(self.data, "set_plan", {"entries": [{"date": self.today, "label": "Elsewhere"}]}, self.today)
+        expected = model.snapshot(data, self.today)["schedule"][self.today]["plan_identity"]
+        payload = {"date": self.today, "recipe_id": "demo", "expected": expected}
+        with self.assertRaises(ValueError):
+            model.change(data, "schedule_recipe", payload, self.today)
+        result = model.change(data, "schedule_recipe", {**payload, "replace": True}, self.today)
+        self.assertEqual(result["plan"][self.today]["recipe_id"], "demo")
+        self.assertEqual(result["stock"], data["stock"])
+        with self.assertRaises(ValueError):
+            model.change(result, "schedule_recipe", {**payload, "replace": True}, self.today)
+        result = model.change(result, "set_plan", {"entries": [{"date": self.today, "recipe_id": "demo", "pantry_items": ["Pasta"]}]}, self.today)
+        result = model.change(result, "set_prep_task", {"date": self.today, "recipe_id": "demo", "kind": "pantry_items", "item": "Pasta", "done": True}, self.today)
+        result = model.change(result, "upsert_recipe", {"recipe_id": "other", "name": "Other"}, self.today)
+        with self.assertRaises(ValueError):
+            model.change(result, "schedule_recipe", {"date": self.today, "recipe_id": "other", "expected": {"recipe_id": "demo", "label": None}, "replace": True}, self.today)
+
     def test_calendar_months(self):
         self.assertEqual(model.quality_date(self.today), "2026-04-30")
 

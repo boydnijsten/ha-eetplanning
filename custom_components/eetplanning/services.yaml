@@ -25,6 +25,14 @@ set_plan:
       required: true
       selector:
         object:
+schedule_recipe:
+  name: Schedule a recipe
+  description: "Payload: date, recipe_id, expected (current plan_identity object or null for empty date), replace (true to explicitly replace a different existing meal). Only unfinished dates from today onwards; blocks started meals and concurrent changes. No stock or shopping mutations."
+  fields:
+    payload:
+      required: true
+      selector:
+        object:
 swap_plan:
   name: Swap two planned days
   description: "Payload: first_date, second_date (distinct ISO dates from today onward), optional expected_first and expected_second (plan_identity objects or null). Atomically swaps complete plan entries, including preparation tasks, shopping references and proposed stock amounts. An empty day moves to the other date. Completed or already started meals cannot be swapped. Does not change inventory."

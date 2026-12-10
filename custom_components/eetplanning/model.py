@@ -659,6 +659,23 @@ def change(current, operation, p, today):
                 data["plan"][d] = entry
             else:
                 data["plan"][d] = {"recipe_id": None, "label": string(e["label"])}
+    elif operation == "schedule_recipe":
+        when = day(p["date"])
+        rid = string(p["recipe_id"], 64)
+        if when < today or when in data["history"]:
+            raise ValueError("Choose an unfinished date from today onwards")
+        if rid not in data["recipes"]:
+            raise ValueError("Unknown recipe")
+        previous = data["plan"].get(when)
+        if p["expected"] != plan_identity(previous):
+            raise ValueError("Planning changed; review the date again")
+        if previous and previous.get("recipe_id") == rid:
+            return data
+        if plan_started(previous):
+            raise ValueError("Preparation or stock withdrawals already recorded")
+        if previous and p.get("replace") is not True:
+            raise ValueError("Confirm replacement of the existing meal")
+        return change(data, "set_plan", {"entries": [{"date": when, "recipe_id": rid}]}, today)
     elif operation == "swap_plan":
         first, second = day(p["first_date"]), day(p["second_date"])
         if first == second or min(first, second) < today:
@@ -989,6 +1006,9 @@ def snapshot(data, today, after_dinner=False):
     favorites = list(dict.fromkeys([*stock, *[x for x in preferences.get("shopping_favorites", []) if isinstance(x, str)]]))
     return {"stock": stock, "products": products, "shopping_favorites": favorites,
             "recipe_catalog": [{"recipe_id": key, "name": r["name"], "category": r.get("category"), "rating": r.get("rating")} for key, r in data["recipes"].items()],
+            "schedule": {when: {"name": data["recipes"].get(entry.get("recipe_id"), {}).get("name") or entry.get("label"),
+                                "plan_identity": plan_identity(entry), "started": plan_started(entry), "done": when in data["history"]}
+                         for when, entry in data["plan"].items() if when >= today},
             "storage_locations": list(STORAGE_LOCATIONS),
             "cellar_popup": deepcopy(preferences.get("cellar_popup", {})), "today": planned(today), "tomorrow": planned((d + timedelta(days=1)).isoformat()),
             "week": [planned((monday + timedelta(days=i)).isoformat()) for i in range(7)],
