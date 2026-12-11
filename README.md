@@ -142,7 +142,9 @@ Portions can be withdrawn individually. Undo can restore the original batch and 
 
 ### Shopping
 
-The card reads and modifies the configured Home Assistant to-do list. Favorites are derived from stock products and the `shopping_favorites` preference. The `standard_pantry` preference also defines stock products whose quantities have not yet been counted.
+The card reads and modifies the configured Home Assistant to-do list.
+
+Automatic stock replenishment uses the shared native list `todo.eetplanning_boodschappen`. Known stock below its minimum produces one generic article item, with the shortage rounded up to whole purchase packages. The desired/target quantity is advisory only. Existing open items matching the article name or its explicitly linked product names/receipt aliases (including a product suffix separated by ` – `) take precedence. An unchanged integration-owned item is updated as stock changes and removed once the minimum is met. A manually edited, completed or removed item is left alone for the remainder of that shortage episode; reaching the minimum resets suppression. Unknown counts do not trigger purchases or clear existing requests. Ownership and pending actions are stored persistently; reconciliation runs after stock-related mutations, at startup and once per minute. A to-do service failure does not roll back saved stock; the integration retries and shows an error. Native to-do services do not offer atomic compare-and-swap against concurrent external edits; reconciliation re-reads the list before each mutation. No automatic choice of brand, store or product variant. Favorites are derived from stock products and the `shopping_favorites` preference. The `standard_pantry` preference also defines stock products whose quantities have not yet been counted.
 
 Shopping items can be grouped using their to-do descriptions. The integration does not automatically generate shopping lists from meal plans or synchronize purchased items to stock.
 

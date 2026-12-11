@@ -74,11 +74,14 @@ async def async_setup_entry(hass, entry):
     await db.load()
     hass.data[DOMAIN] = db
     await hass.config_entries.async_forward_entry_setups(entry, ["sensor"])
+    db.start_replenishment()
     return True
 
 
 async def async_unload_entry(hass, entry):
     if await hass.config_entries.async_unload_platforms(entry, ["sensor"]):
-        hass.data.pop(DOMAIN, None)
+        db = hass.data.pop(DOMAIN, None)
+        if db is not None:
+            await db.stop_replenishment()
         return True
     return False

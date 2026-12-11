@@ -1,4 +1,4 @@
-const EETPLANNING_CARD_VERSION = "0.3.5";
+const EETPLANNING_CARD_VERSION = "0.3.6";
 const RECIPE_RATING_FILTERS=[["","Alle beoordelingen"],["5","5 sterren"],["4","4+ sterren"],["3","3+ sterren"],["2","2+ sterren"],["1","1+ sterren"],["unrated","Nog niet beoordeeld"]];
 function recipeRatingMatches(rating,filter){
   if(!filter)return true;
@@ -1287,6 +1287,7 @@ class EetplanningCard extends HTMLElement {
     header.lastChild.setAttribute("aria-label","Boodschappen vernieuwen");
     card.append(header);
     if(this.shoppingError) card.append(this.node("div",this.shoppingError,"warn"));
+    if(a.replenishment_error)card.append(this.node("div","Automatische aanvulling: "+a.replenishment_error,"warn"));
     if(this.shoppingLoading && this.shoppingItems===null) {card.append(this.node("div","Laden…","small"));return;}
     if(!this.shoppingItems) return;
     card.append(this.node("div",count+" nog te halen","small"));
@@ -1301,27 +1302,29 @@ class EetplanningCard extends HTMLElement {
     // explicitly marked groups and the built-in favorites label are headings.
     const groups=new Map();
     for(const item of this.shoppingItems){
-      const raw=(item.description||"").trim();
+      const owned=a.automatic_shopping?.[item.uid];
+      const auto=Boolean(owned&&owned.summary===item.summary&&owned.description===(item.description||"")&&item.status==="needs_action"&&!item.due&&!item.due_date&&!item.due_datetime);
+      const raw=(item.description||"").trim().split(/\r?\n/).filter(line=>!/^Eetplanning-ID: [a-f0-9]{32}$/.test(line)).join("\n");
       const lines=raw.split(/\r?\n/);
       const explicit=lines[0]?.match(/^Groep:\s*(.+)$/i);
       const group=explicit?explicit[1].trim():raw==="Vaste boodschappen"?raw:"";
       const note=explicit?lines.slice(1).join("\n").trim():group?"":raw;
       if(!groups.has(group))groups.set(group,[]);
-      groups.get(group).push({item,note});
+      groups.get(group).push({item,note,auto});
     }
     const list=this.node("div",undefined,"shopping-list");
     for(const [group,items] of groups){
       if(group)list.append(this.node("div",group,"shopping-group"));
-      for(const {item,note} of items){
+      for(const {item,note,auto} of items){
         const done=item.status==="completed";
         const b=this.button("",()=>this.shoppingAction("update_item",{item:item.uid,status:done?"needs_action":"completed"}),!item.uid||this.shoppingLoading,"check-item shopping-check"+(done?" checked":""));
         b.setAttribute("role","checkbox");b.setAttribute("aria-checked",String(done));
         b.append(this.icon(done?"checkbox-marked":"checkbox-blank-outline"));
         const label=this.node("div",undefined,"shopping-label");
         label.append(this.node("span",item.summary||"","shopping-name"));
-        if(note&&this.shoppingShowNotes)label.append(this.node("span",note,"shopping-note small"));
+        if(note&&(auto||this.shoppingShowNotes))label.append(this.node("span",note,"shopping-note small"+(auto?" automatic-shopping-note":"")));
         b.append(label);
-        if(note&&!this.shoppingShowNotes)b.title=note;
+        if(note&&!auto&&!this.shoppingShowNotes)b.title=note;
         list.append(b);
       }
     }
@@ -1377,6 +1380,7 @@ class EetplanningCard extends HTMLElement {
       a.link ha-icon{--mdc-icon-size:17px}
       .ingredients{margin:4px 0;padding-inline-start:18px;font-size:13px}
       .shopping-group{font-size:12px;color:var(--secondary-text-color);font-weight:600;margin:12px 0 2px;white-space:pre-line}
+      .automatic-shopping-note{color:var(--primary-color);font-weight:500}
       .shopping-list-toolbar{display:flex;justify-content:flex-end;margin:5px 0 2px}.shopping-notes-toggle{display:flex;align-items:center;gap:5px;font-size:12px;min-height:32px;padding:4px 8px}.shopping-notes-toggle ha-icon{--mdc-icon-size:16px}
       .shopping-list{display:flex;flex-direction:column;gap:0}.shopping-list .shopping-check{min-height:42px;padding:5px 2px;margin:0;align-items:center}.shopping-label{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}.shopping-name{line-height:1.35}.shopping-note{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.35}.shopping-list .shopping-group{margin:8px 0 2px}
       .check-item{display:flex;gap:8px;align-items:center;text-align:left;width:100%;background:transparent;border-radius:8px;padding:4px 2px;min-height:44px}

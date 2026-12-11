@@ -4,7 +4,7 @@ from datetime import date, timedelta
 from calendar import monthrange
 from uuid import uuid4
 from hashlib import sha256
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal, InvalidOperation, ROUND_CEILING
 from urllib.parse import urlsplit
 
 
@@ -409,6 +409,9 @@ def rename_stock(data, name, new_name):
     if name not in stock:
         raise ValueError("Unknown stock article")
     stock[new_name] = stock.pop(name)
+    ledger = data.get("replenishment_ledger", {})
+    if name in ledger and new_name not in ledger:
+        ledger[new_name] = ledger.pop(name)
     for product in data.get("products", {}).values():
         if product.get("stock_name") == name:
             product["stock_name"] = new_name
@@ -1135,3 +1138,156 @@ def snapshot(data, today, after_dinner=False):
             "rolling_week": [planned((d + timedelta(days=i)).isoformat()) for i in range(7)],
             "freezer": freezer, "expiring": [x for x in freezer if x["quality_date"] <= limit],
             "after_dinner": after_dinner}
+
+
+
+def replenishment_need(data, name):
+    """Minimum only; the target quantity is advice, never a trigger."""
+    if name not in stock_names(data):
+        return None
+    r = stock_record(data, name)
+    if r["quantity"] is None:
+        return None
+    deficit = Decimal(str(r["minimum"])) - Decimal(str(r["quantity"]))
+    if deficit <= 0:
+        return None
+    size = Decimal(str(r["package_size"]))
+    if not size.is_finite() or size <= 0:
+        return None
+    packages = int((deficit / size).to_integral_value(rounding=ROUND_CEILING))
+    return {"packages": packages, "package_unit": r["package_unit"],
+            "quantity": float(size * packages), "unit": r["unit"]}
+
+
+def replenishment_description(need, token):
+    def fmt(n):
+        return format(Decimal(str(n)).normalize(), "f").replace(".", ",")
+    return (f"Automatische aanvulling: {need['packages']} × {need['package_unit']}"
+            f" ({fmt(need['quantity'])} {need['unit']} totaal)"
+            f"\nEetplanning-ID: {token}")
+
+
+def todo_fingerprint(item):
+    return {"summary": item.get("summary", ""), "description": item.get("description") or "",
+            "status": item.get("status"), "due": item.get("due"),
+            "due_date": item.get("due_date"), "due_datetime": item.get("due_datetime")}
+
+
+def todo_expected(name, description):
+    return todo_fingerprint({"summary": name, "description": description, "status": "needs_action"})
+
+
+def manual_todo_matches(data, name, item, exclude_uid=None):
+    if item.get("status") != "needs_action" or (exclude_uid is not None and item.get("uid") == exclude_uid):
+        return False
+    def key(value):
+        return " ".join(value.casefold().split())
+    names = {key(name)}
+    for product in data.get("products", {}).values():
+        if product.get("stock_name") == name:
+            for value in [product.get("name"), *product.get("receipt_aliases", [])]:
+                if isinstance(value, str) and value.strip():
+                    names.add(key(value))
+    summary = item.get("summary") or ""
+    # Explicit product suffixes used in the shopping list, never fuzzy matching.
+    return key(summary) in names or key(summary.split(" – ", 1)[0]) in names
+
+
+def replenishment_step(data, items):
+    """Return a persistent ledger and at most one to-do operation.
+
+    Persist the returned ledger BEFORE executing its operation, then read the
+    list again. A pending action can be recovered after restart. Only unchanged
+    items owned by the integration may be updated or removed. Manual edits,
+    completion and deletion suppress automatic creation for this shortage.
+    """
+    ledger = deepcopy(data.get("replenishment_ledger", {}))
+    names = set(stock_names(data))
+    by_uid = {item["uid"]: item for item in items if item.get("uid")}
+    for name in sorted(names | set(ledger)):
+        need = replenishment_need(data, name)
+        known = name in names and stock_record(data, name)["quantity"] is not None
+        clear = name not in names or (known and need is None)
+        rec = ledger.get(name)
+        if rec and rec.get("mode") == "manual":
+            if clear:
+                ledger.pop(name, None)
+            continue
+
+        if rec and rec.get("mode") == "adding":
+            marker = "Eetplanning-ID: " + rec["token"]
+            candidates = [i for i in items if marker in (i.get("description") or "").splitlines()]
+            if len(candidates) == 1 and candidates[0].get("uid") and todo_fingerprint(candidates[0]) == rec["expected"]:
+                rec = {"mode": "owned", "token": rec["token"], "uid": candidates[0]["uid"], "expected": rec["expected"]}
+                ledger[name] = rec
+            elif candidates:
+                if clear:
+                    ledger.pop(name, None)
+                else:
+                    ledger[name] = {"mode": "manual"}
+                continue
+            elif clear:
+                ledger.pop(name, None)
+                continue
+            elif any(manual_todo_matches(data, name, i) for i in items):
+                ledger[name] = {"mode": "manual"}
+                continue
+            elif need:
+                desc = replenishment_description(need, rec["token"])
+                rec["expected"] = todo_expected(name, desc)
+                return ledger, ("add_item", {"item": name, "description": desc})
+            else:
+                continue
+
+        if rec and rec.get("mode") == "owned":
+            item = by_uid.get(rec["uid"])
+            if item is None:
+                if rec.get("removing"):
+                    if rec.get("suppress") and not clear:
+                        ledger[name] = {"mode": "manual"}
+                        continue
+                    ledger.pop(name, None)
+                    rec = None
+                else:
+                    if clear:
+                        ledger.pop(name, None)
+                    else:
+                        ledger[name] = {"mode": "manual"}
+                    continue
+            else:
+                fingerprint = todo_fingerprint(item)
+                if rec.get("pending") == fingerprint:
+                    rec["expected"] = fingerprint
+                    rec.pop("pending", None)
+                elif rec["expected"] != fingerprint:
+                    if clear:
+                        ledger.pop(name, None)
+                    else:
+                        ledger[name] = {"mode": "manual"}
+                    continue
+                other = any(manual_todo_matches(data, name, i, rec["uid"]) for i in items)
+                if clear or (need and other):
+                    rec["removing"] = True
+                    rec["suppress"] = bool(not clear and other)
+                    return ledger, ("remove_item", {"item": rec["uid"]})
+                rec.pop("removing", None)
+                rec.pop("suppress", None)
+                if not need:
+                    continue
+                desc = replenishment_description(need, rec["token"])
+                expected = todo_expected(name, desc)
+                if rec["expected"] != expected:
+                    rec["pending"] = expected
+                    return ledger, ("update_item", {"item": rec["uid"], "rename": name, "description": desc})
+                rec.pop("pending", None)
+                continue
+
+        if not rec and need:
+            if any(manual_todo_matches(data, name, i) for i in items):
+                ledger[name] = {"mode": "manual"}
+                continue
+            token = uuid4().hex
+            desc = replenishment_description(need, token)
+            ledger[name] = {"mode": "adding", "token": token, "expected": todo_expected(name, desc)}
+            return ledger, ("add_item", {"item": name, "description": desc})
+    return ledger, None

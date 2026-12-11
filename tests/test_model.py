@@ -206,6 +206,75 @@ class ModelTests(unittest.TestCase):
         self.assertEqual(finished["history"][self.today]["portions_frozen"], 2)
         self.assertEqual(finished["stock"]["Pasta"]["quantity"], 50)
 
+    def test_replenishment_minimum_packages_and_unknown(self):
+        data = model.change(self.data, "set_stock", {"name": "Pasta", "quantity": 100, "minimum": 500, "target_quantity": 2000, "package_size": 350, "package_unit": "zak", "unit": "g"}, self.today)
+        self.assertEqual(model.replenishment_need(data, "Pasta"), {"packages": 2, "package_unit": "zak", "quantity": 700.0, "unit": "g"})
+        data = model.change(data, "set_stock", {"name": "Pasta", "quantity": 500}, self.today)
+        self.assertIsNone(model.replenishment_need(data, "Pasta"))
+        data = model.change(data, "set_stock", {"name": "Pasta", "quantity": None}, self.today)
+        self.assertIsNone(model.replenishment_need(data, "Pasta"))
+
+    def test_replenishment_add_update_remove_and_restart(self):
+        data = model.change(self.data, "set_stock", {"name": "Pasta", "quantity": 100, "minimum": 500, "package_size": 350, "unit": "g"}, self.today)
+        ledger, action = model.replenishment_step(data, [])
+        self.assertEqual(action[0], "add_item")
+        self.assertEqual(action[1]["item"], "Pasta")
+        self.assertIn("2 ×", action[1]["description"])
+        data["replenishment_ledger"] = ledger
+        item = {"uid": "a", "summary": "Pasta", "description": action[1]["description"], "status": "needs_action"}
+        ledger, action = model.replenishment_step(data, [item])
+        self.assertIsNone(action)
+        self.assertEqual(ledger["Pasta"]["uid"], "a")
+        data["replenishment_ledger"] = ledger
+        data = model.change(data, "set_stock", {"name": "Pasta", "quantity": 200}, self.today)
+        ledger, action = model.replenishment_step(data, [item])
+        self.assertEqual(action[0], "update_item")
+        self.assertIn("1 ×", action[1]["description"])
+        self.assertEqual(action[1]["item"], "a")
+        data["replenishment_ledger"] = ledger
+        item["description"] = action[1]["description"]
+        ledger, action = model.replenishment_step(data, [item])
+        self.assertIsNone(action)
+        data["replenishment_ledger"] = ledger
+        data = model.change(data, "set_stock", {"name": "Pasta", "quantity": 500}, self.today)
+        ledger, action = model.replenishment_step(data, [item])
+        self.assertEqual(action, ("remove_item", {"item": "a"}))
+        data["replenishment_ledger"] = ledger
+        ledger, action = model.replenishment_step(data, [])
+        self.assertIsNone(action)
+        self.assertNotIn("Pasta", ledger)
+
+    def test_replenishment_respects_manual_items_and_edits(self):
+        data = model.change(self.data, "set_stock", {"name": "Pasta", "quantity": 0, "minimum": 2}, self.today)
+        manual = {"uid": "m", "summary": "Pasta – chosen brand", "description": "Buy three", "status": "needs_action"}
+        ledger, action = model.replenishment_step(data, [manual])
+        self.assertIsNone(action)
+        self.assertEqual(ledger["Pasta"]["mode"], "manual")
+        data["replenishment_ledger"] = ledger
+        self.assertIsNone(model.replenishment_step(data, [])[1])
+        data = model.change(data, "set_stock", {"name": "Pasta", "quantity": 2}, self.today)
+        data["replenishment_ledger"], action = model.replenishment_step(data, [manual])
+        self.assertIsNone(action)
+        data = model.change(data, "set_stock", {"name": "Pasta", "quantity": 0}, self.today)
+        ledger, action = model.replenishment_step(data, [])
+        data["replenishment_ledger"] = ledger
+        item = {"uid": "a", "summary": "Pasta", "description": action[1]["description"], "status": "needs_action"}
+        data["replenishment_ledger"], action = model.replenishment_step(data, [item])
+        self.assertIsNone(action)
+        for edited in (dict(item, summary="Special pasta"), dict(item, description="Buy extra"), dict(item, status="completed"), dict(item, due_date="2026-02-01")):
+            ledger, action = model.replenishment_step(data, [edited])
+            self.assertIsNone(action)
+            self.assertEqual(ledger["Pasta"]["mode"], "manual")
+        ledger, action = model.replenishment_step(data, [])
+        self.assertIsNone(action)
+        self.assertEqual(ledger["Pasta"]["mode"], "manual")
+        ledger, action = model.replenishment_step(data, [item, manual])
+        self.assertEqual(action, ("remove_item", {"item": "a"}))
+        data["replenishment_ledger"] = ledger
+        ledger, action = model.replenishment_step(data, [manual])
+        self.assertIsNone(action)
+        self.assertEqual(ledger["Pasta"]["mode"], "manual")
+
     def test_calendar_months(self):
         self.assertEqual(model.quality_date(self.today), "2026-04-30")
 

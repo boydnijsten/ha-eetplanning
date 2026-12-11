@@ -1,11 +1,20 @@
 """Serialized persistent storage for Eetplanning."""
 import asyncio
+import logging
+from datetime import timedelta
 from copy import deepcopy
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers import dispatcher
+from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.util import dt as dt_util
 from .const import DOMAIN
-from .model import empty, change, snapshot, migrate
+from .model import empty, change, snapshot, migrate, replenishment_step, stock_names
+
+_LOGGER = logging.getLogger(__name__)
+SHOPPING_ENTITY = "todo.eetplanning_boodschappen"
+STOCK_OPERATIONS = {"set_stock", "adjust_stock", "record_stock_use", "finish_meal", "set_prep_task",
+                    "undo_inventory", "set_preferences", "upsert_product", "add_product_to_stock",
+                    "delete_product", "delete_stock"}
 
 
 class Database:
@@ -14,6 +23,10 @@ class Database:
         self.store = Store(hass, 1, DOMAIN, private=True)
         self.lock = asyncio.Lock()
         self.data = empty()
+        self._stop_interval = None
+        self._sync_task = None
+        self._stopped = False
+        self.replenishment_error = None
 
     async def load(self):
         saved = await self.store.async_load()
@@ -29,10 +42,81 @@ class Database:
             await self.store.async_save(updated)
             self.data = updated
         dispatcher.async_dispatcher_send(self.hass, DOMAIN + "_updated")
+        if operation in STOCK_OPERATIONS:
+            await self.sync_replenishment()
+
+    def start_replenishment(self):
+        self._stop_interval = async_track_time_interval(self.hass, self._queue_sync, timedelta(minutes=1))
+        self._queue_sync()
+
+    def _queue_sync(self, *_):
+        if not self._stopped and (self._sync_task is None or self._sync_task.done()):
+            self._sync_task = self.hass.async_create_task(self.sync_replenishment())
+
+    async def stop_replenishment(self):
+        self._stopped = True
+        if self._stop_interval:
+            self._stop_interval()
+            self._stop_interval = None
+        if self._sync_task and not self._sync_task.done():
+            self._sync_task.cancel()
+            await asyncio.gather(self._sync_task, return_exceptions=True)
+        async with self.lock:
+            pass
+
+    async def sync_replenishment(self):
+        if self._stopped:
+            return
+        changed = False
+        old_error = self.replenishment_error
+        async with self.lock:
+            if self._stopped:
+                return
+            try:
+                state = self.hass.states.get(SHOPPING_ENTITY)
+                if state is None or state.state in ("unavailable", "unknown"):
+                    raise RuntimeError("Boodschappenlijst niet beschikbaar")
+                limit = 4 * (len(stock_names(self.data)) + len(self.data.get("replenishment_ledger", {}))) + 10
+                previous_action = None
+                for _ in range(limit):
+                    response = await self.hass.services.async_call("todo", "get_items",
+                        {"entity_id": SHOPPING_ENTITY, "status": ["needs_action", "completed"]},
+                        blocking=True, return_response=True)
+                    items = response[SHOPPING_ENTITY]["items"]
+                    if not isinstance(items, list):
+                        raise ValueError("Invalid to-do response")
+                    ledger, action = replenishment_step(self.data, items)
+                    if ledger != self.data.get("replenishment_ledger", {}):
+                        updated = deepcopy(self.data)
+                        updated["replenishment_ledger"] = ledger
+                        await self.store.async_save(updated)
+                        self.data = updated
+                        changed = True
+                    if action is None:
+                        break
+                    if action == previous_action:
+                        raise RuntimeError("Boodschappenlijst bevestigde de wijziging niet")
+                    previous_action = action
+                    service, payload = action
+                    await self.hass.services.async_call("todo", service,
+                        {"entity_id": SHOPPING_ENTITY, **payload}, blocking=True)
+                else:
+                    raise RuntimeError("Aanvulsynchronisatie heeft de limiet bereikt")
+                self.replenishment_error = None
+            except Exception as err:
+                # Stock is already committed; never report it as failed because the list failed.
+                self.replenishment_error = str(err) or type(err).__name__
+                if self.replenishment_error != old_error:
+                    _LOGGER.warning("Automatic stock shopping sync failed: %s", err)
+        if changed or self.replenishment_error != old_error:
+            dispatcher.async_dispatcher_send(self.hass, DOMAIN + "_updated")
 
     def get_data(self):
         return deepcopy(self.data)
 
     def view(self):
         now = dt_util.now()
-        return snapshot(self.data, now.date().isoformat(), (now.hour, now.minute) >= (18, 30))
+        result = snapshot(self.data, now.date().isoformat(), (now.hour, now.minute) >= (18, 30))
+        result["replenishment_error"] = self.replenishment_error
+        result["automatic_shopping"] = {r["uid"]: r["expected"] for r in self.data.get("replenishment_ledger", {}).values() if r.get("mode") == "owned" and r.get("uid")}
+        return result
