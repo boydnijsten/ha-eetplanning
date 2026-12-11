@@ -780,6 +780,31 @@ class EetplanningCard extends HTMLElement {
     this.scheduleServings=same&&old.servings!=null?old.servings:r.base_servings||2;
     this.scheduleFrozen=same?old.planned_freezer_portions||0:0;
     this.scheduleFromFreezer=same&&Boolean(old.from_freezer);
+    this.scheduleExtras=new Map(Object.entries(same&&old.from_freezer?old.stock_amounts||{}:{}).map(([name,quantity])=>[name,String(quantity)]));this.scheduleExtraPick="";
+  }
+  renderFreezerExtras(box,a){
+    const extras=this.scheduleExtras||(this.scheduleExtras=new Map()),stock=a.stock||{};
+    const section=this.node("section",undefined,"recipe-section recipe-extra-section");
+    section.append(this.node("h3","Aanvullende ingrediënten"),this.node("div","Bijvoorbeeld rookworst bij een ingevroren stamppot. Alleen deze extra artikelen worden nog afgeboekt.","small"));
+    for(const [name,value] of extras){
+      const record=stock[name];
+      const row=this.node("div",undefined,"row recipe-extra-row");row.dataset.key=name;
+      const label=this.node("div",undefined,"spacer");label.append(this.node("strong",name),this.node("div",record?.quantity==null?"Voorraad onbekend":"Voorraad: "+stockFmt(record.quantity)+" "+record.unit,"small"));
+      const input=this.node("input");input.type="number";input.min="0.001";input.step="0.001";input.value=value;input.setAttribute("aria-label","Benodigd "+name);input.oninput=ev=>{extras.set(name,ev.currentTarget.value);};
+      const step=Number(record?.step)||1;
+      const adjust=delta=>{const amount=Math.max(0.001,Math.min(1000000,Math.round(((Number(extras.get(name))||0)+delta)*1000)/1000));extras.set(name,String(amount));this.render();};
+      const minus=this.button("−",()=>adjust(-step),false,"step");minus.setAttribute("aria-label","Minder "+name);
+      const plus=this.button("+",()=>adjust(step),false,"step");plus.setAttribute("aria-label","Meer "+name);
+      const remove=this.button("×",()=>{extras.delete(name);this.render();},false,"step");remove.setAttribute("aria-label","Verwijder "+name);
+      row.append(label,minus,input,plus,this.node("span",record?.unit||"","small"),remove);section.append(row);
+    }
+    const row=this.node("div",undefined,"row");
+    const select=this.node("select",undefined,"spacer");select.setAttribute("aria-label","Extra voorraadartikel");
+    for(const name of ["",...Object.keys(stock).filter(n=>!extras.has(n)).sort((a,b)=>a.localeCompare(b,"nl"))]){const opt=this.node("option",name||"Extra artikel kiezen…");opt.value=name;select.append(opt);}
+    select.value=this.scheduleExtraPick||"";
+    const add=this.button("+",()=>{const name=this.scheduleExtraPick;if(!stock[name]||extras.has(name))return;extras.set(name,String(stock[name].step||1));this.scheduleExtraPick="";this.render();},!select.value,"step");
+    select.onchange=ev=>{this.scheduleExtraPick=ev.currentTarget.value;const b=ev.currentTarget.parentElement?.querySelector("button");if(b)b.disabled=!this.scheduleExtraPick;};
+    row.append(select,add);section.append(row);box.append(section);
   }
   renderSchedule(results,r,a){
     if(this.scheduleNotice)results.append(this.node("div",this.scheduleNotice,"recipe-schedule-notice"));
@@ -806,6 +831,7 @@ class EetplanningCard extends HTMLElement {
     }
     box.append(this.node("strong",(this.scheduleFromFreezer?"Te reserveren: ":"Totaal koken: ")+total+" porties"));
     if(this.scheduleFromFreezer){let left=this.scheduleServings;for(const b of (a.freezer||[]).filter(b=>b.recipe_id===r.recipe_id)){const ownBatch=own?(existing.freezer_allocations||[]).filter(x=>x.batch_id===b.batch_id).reduce((n,x)=>n+x.portions,0):0;const count=Math.min(left,(b.available_portions??b.portions)+ownBatch);if(count>0){box.append(this.node("div",count+" portie(s) · "+b.frozen_on+(b.note?" · "+b.note:""),"small"));left-=count;}if(!left)break;}}
+    if(this.scheduleFromFreezer)this.renderFreezerExtras(box,a);
     if(!this.scheduleFromFreezer&&r.base_servings&&r.ingredient_amounts?.length){
       const list=this.node("ul",undefined,"ingredients");
       for(const row of r.ingredient_amounts){
@@ -824,7 +850,9 @@ class EetplanningCard extends HTMLElement {
     box.append(row);results.append(box);
   }
   async saveSchedule(r,when,existing){
-    const ok=await this.call("schedule_recipe",{recipe_id:r.recipe_id,date:when,expected:existing?.plan_identity??null,expected_portions:{servings:existing?.servings??null,planned_freezer_portions:existing?.planned_freezer_portions??0},servings:this.scheduleServings,planned_freezer_portions:this.scheduleFromFreezer?0:this.scheduleFrozen,from_freezer:this.scheduleFromFreezer,replace:Boolean(existing?.name)});
+    const extraFields={};
+    if(this.scheduleFromFreezer){const amounts={};for(const [name,raw] of this.scheduleExtras||[]){const amount=Number(raw);if(!this._state?.attributes?.stock?.[name]||!Number.isFinite(amount)||amount<=0||amount>1000000||Math.abs(amount*1000-Math.round(amount*1000))>0.00001){this.error="Controleer aanvullend ingrediënt: "+name;this.render();return;}amounts[name]=amount;}extraFields.stock_amounts=amounts;extraFields.expected_stock_amounts=existing?.stock_amounts||{};}
+    const ok=await this.call("schedule_recipe",{...extraFields,recipe_id:r.recipe_id,date:when,expected:existing?.plan_identity??null,expected_portions:{servings:existing?.servings??null,planned_freezer_portions:existing?.planned_freezer_portions??0},servings:this.scheduleServings,planned_freezer_portions:this.scheduleFromFreezer?0:this.scheduleFrozen,from_freezer:this.scheduleFromFreezer,replace:Boolean(existing?.name)});
     if(ok){this.recipePlannedDate=when;this.recipeServings=this.scheduleServings+this.scheduleFrozen;this.scheduleOpen=false;this.scheduleNotice="✓ Ingepland op "+this.fmt(when)+" · "+this.recipeServings+" porties";this.render();}
   }
   beginRecipeEdit(r){
@@ -1551,6 +1579,7 @@ class EetplanningCard extends HTMLElement {
       .freezer-link ha-icon{--mdc-icon-size:18px}
       .nav .freezer-shortcut{flex:0 0 auto;min-width:44px;padding:4px 7px;display:flex;align-items:center;justify-content:center;gap:3px;color:var(--primary-color);border-inline-start:1px solid var(--divider-color);border-radius:8px;white-space:nowrap}
       .freezer-shortcut ha-icon{--mdc-icon-size:20px}.freezer-shortcut .freezer-count{font-size:11px;font-variant-numeric:tabular-nums;font-weight:600}.nav .freezer-shortcut.expiring{color:var(--warning-color,#e4a126)}
+      .recipe-extra-row{flex-wrap:wrap}.recipe-extra-row .spacer{flex:1 1 120px}.recipe-extra-row input{width:64px;min-width:0}.recipe-extra-row .step{flex-shrink:0}.recipe-extra-section select{min-width:0}
       .recipe-freezer-toolbar{display:flex;gap:6px;flex-wrap:wrap;justify-content:space-between}.recipe-freezer-toolbar button{display:flex;gap:5px;align-items:center;font-size:12px}.recipe-freezer-toolbar button.active{background:var(--primary-color);color:var(--text-primary-color,#fff)}.recipe-freezer-tag{display:flex;align-items:center;gap:4px;color:var(--primary-color);font-size:12px}.recipe-freezer-tag.warn{color:var(--warning-color,#e4a126)}.recipe-freezer-tag ha-icon{--mdc-icon-size:16px}.stock-primary{background:var(--primary-color);color:var(--text-primary-color,#fff);justify-content:center;min-height:60px;font-size:16px;font-weight:600;margin:0 0 12px}.today-action.register-meal{background:color-mix(in srgb,var(--primary-color) 15%,var(--card-background-color));color:var(--primary-text-color);border-color:var(--primary-color)}
       .today-actions{display:flex;flex-direction:column;gap:8px;margin:10px 0}
       .today-action{display:flex;align-items:center;text-align:left;gap:10px;width:100%;padding:10px 12px;min-height:56px;border-radius:12px;border:1px solid transparent;box-sizing:border-box}
@@ -1720,7 +1749,7 @@ class EetplanningCard extends HTMLElement {
         const row=this.node("div",undefined,"row week-meal-row");
         const info=this.node("div",undefined,"spacer");
         info.append(this.node("div",x.date===t.date?"Vandaag · "+this.fmt(x.date,true):this.fmt(x.date,true),"small"),this.node("div",(x.done?"✓ ":"")+(x.name||"Niet gepland")));
-        if(x.from_freezer){const tag=this.node("div",undefined,"recipe-freezer-tag");tag.append(this.icon("snowflake"),this.node("span",x.servings+" porties uit vriezer"));info.append(tag);}
+        if(x.from_freezer){const tag=this.node("div",undefined,"recipe-freezer-tag");tag.append(this.icon("snowflake"),this.node("span",x.servings+" porties uit vriezer"));info.append(tag);const extras=Object.keys(x.stock_amounts||{});if(extras.length)info.append(this.node("div","+ "+extras.join(", "),"small"));}
         else if(x.total_portions!=null)info.append(this.node("div",x.servings+" eten"+(x.planned_freezer_portions?" · "+x.planned_freezer_portions+" invriezen":"")+" · "+x.total_portions+" porties","small"));
         row.append(info);
         if(x.recipe_id){const detail=this.recipeButton(x.recipe_id,"",x.date);detail.title="Gerecht bekijken";detail.setAttribute("aria-label","Gerecht bekijken: "+x.name);row.append(detail);}
@@ -1751,7 +1780,7 @@ class EetplanningCard extends HTMLElement {
       const head=this.node("div",undefined,"row head");
       const summary=this.node("div",undefined,"spacer");
       summary.append(this.node("div",this.fmt(t.date),"small"),this.node("div",t.name||"Niet gepland","title"));
-      if(t.from_freezer){const tag=this.node("div",undefined,"recipe-freezer-tag");tag.append(this.icon("snowflake"),this.node("span",t.servings+" porties uit vriezer"));summary.append(tag);}
+      if(t.from_freezer){const tag=this.node("div",undefined,"recipe-freezer-tag");tag.append(this.icon("snowflake"),this.node("span",t.servings+" porties uit vriezer"));summary.append(tag);const extras=Object.keys(t.stock_amounts||{});if(extras.length)summary.append(this.node("div","+ "+extras.join(", "),"small"));}
       else if(t.total_portions!=null)summary.append(this.node("div",t.servings+" eten"+(t.planned_freezer_portions?" · "+t.planned_freezer_portions+" invriezen":"")+" · "+t.total_portions+" porties","small"));
       head.append(this.icon("silverware-fork-knife"),summary);
       if(!this.edit){if(t.recipe_id){const detail=this.recipeButton(t.recipe_id,"",t.date);detail.title="Gerecht bekijken";detail.setAttribute("aria-label","Gerecht bekijken: "+t.name);head.append(detail);}const basket=this.mealBasket(t,t.date);if(basket)head.append(basket);}

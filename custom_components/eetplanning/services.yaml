@@ -27,7 +27,7 @@ set_plan:
         object:
 schedule_recipe:
   name: Schedule a recipe
-  description: "Payload: date, recipe_id, expected (current plan_identity object or null for empty date), optional from_freezer (boolean), servings, planned_freezer_portions, expected_portions (previous servings and planned_freezer_portions object), replace (true to explicitly replace a different existing meal). Only unfinished dates from today onwards; blocks started meals and concurrent changes. No stock or shopping mutations."
+  description: "Payload: date, recipe_id, expected (current plan_identity object or null for empty date), optional from_freezer (boolean), stock_amounts (additional/day-specific stock quantities), expected_stock_amounts (previous day quantities), servings, planned_freezer_portions, expected_portions (previous servings and planned_freezer_portions object), replace (true to explicitly replace a different existing meal). Only unfinished dates from today onwards; blocks started meals and concurrent changes. No stock or shopping mutations."
   fields:
     payload:
       required: true

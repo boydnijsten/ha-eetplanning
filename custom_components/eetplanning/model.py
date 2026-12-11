@@ -635,7 +635,10 @@ def convert_ingredient_quantity(quantity, source, target):
 
 def planned_stock_amounts(data, entry):
     if entry.get("from_freezer"):
-        return dict(entry.get("stock_amounts", {}))
+        amounts = dict(entry.get("stock_amounts", {}))
+        for link in entry.get("thaw_stock", {}).values():
+            amounts.setdefault(link["name"], link["amount"])
+        return amounts
     recipe = data["recipes"].get(entry.get("recipe_id"), {})
     amounts = dict(recipe.get("stock_amounts", {}))
     mapped = {}
@@ -832,13 +835,19 @@ def change(current, operation, p, today):
             raise ValueError("Planned portions changed; review again")
         old_portions = portion_plan(previous if same_mode else None)
         portions = validate_portions(p.get("servings", old_portions["servings"]), p.get("planned_freezer_portions", old_portions["planned_freezer_portions"]))
-        if same_mode and portions == old_portions:
+        previous_amounts = previous.get("stock_amounts", {}) if same_mode else {}
+        extras = stock_amounts(p.get("stock_amounts", previous_amounts))
+        if "stock_amounts" in p and any(name not in stock_names(data) for name in extras):
+            raise ValueError("Unknown additional stock article")
+        if "expected_stock_amounts" in p and p["expected_stock_amounts"] != (previous or {}).get("stock_amounts", {}):
+            raise ValueError("Additional ingredients changed; review again")
+        if same_mode and portions == old_portions and extras == previous_amounts:
             return data
         if plan_started(previous):
             raise ValueError("Preparation or stock withdrawals already recorded")
         if previous and not same and p.get("replace") is not True:
             raise ValueError("Confirm replacement of the existing meal")
-        return change(data, "set_plan", {"entries": [{"date": when, "recipe_id": rid, "from_freezer": from_freezer, **portions}]}, today)
+        return change(data, "set_plan", {"entries": [{"date": when, "recipe_id": rid, "from_freezer": from_freezer, "stock_amounts": extras, **portions}]}, today)
     elif operation == "take_planned_freezer":
         when = day(p["date"])
         entry = data["plan"].get(when)
@@ -1191,6 +1200,7 @@ def snapshot(data, today, after_dinner=False):
                 "ingredient_requirements": requirements,
                 "from_freezer": bool(entry.get("from_freezer")), "freezer_taken": bool(entry.get("freezer_taken")),
                 "freezer_allocations": deepcopy(entry.get("freezer_allocations", [])),
+                "stock_amounts": deepcopy(entry.get("stock_amounts", {})),
                 "rating": r.get("rating"), "ingredients": r.get("ingredients", []),
                 "recipe_url": r.get("recipe_url"), "requires_registration": rid is not None,
                 "prep": [{"kind": field, "item": item, "done": item in entry.get(field + "_done", []),
@@ -1219,7 +1229,7 @@ def snapshot(data, today, after_dinner=False):
     return {"stock": stock, "products": products, "shopping_favorites": favorites,
             "recipe_catalog": [{"recipe_id": key, "name": r["name"], "category": r.get("category"), "rating": r.get("rating")} for key, r in data["recipes"].items()],
             "schedule": {when: {"name": data["recipes"].get(entry.get("recipe_id"), {}).get("name") or entry.get("label"),
-                                "plan_identity": plan_identity(entry), **portion_plan(entry), "from_freezer": bool(entry.get("from_freezer")), "freezer_taken": bool(entry.get("freezer_taken")), "freezer_allocations": deepcopy(entry.get("freezer_allocations", [])), "started": plan_started(entry), "done": when in data["history"]}
+                                "plan_identity": plan_identity(entry), **portion_plan(entry), "from_freezer": bool(entry.get("from_freezer")), "freezer_taken": bool(entry.get("freezer_taken")), "freezer_allocations": deepcopy(entry.get("freezer_allocations", [])), "stock_amounts": deepcopy(entry.get("stock_amounts", {})), "started": plan_started(entry), "done": when in data["history"]}
                          for when, entry in data["plan"].items() if when >= today},
             "storage_locations": list(STORAGE_LOCATIONS),
             "cellar_popup": deepcopy(preferences.get("cellar_popup", {})), "today": planned(today), "tomorrow": planned((d + timedelta(days=1)).isoformat()),

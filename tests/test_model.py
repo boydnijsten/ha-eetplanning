@@ -316,6 +316,24 @@ class ModelTests(unittest.TestCase):
         data = model.change(data, "set_plan", {"entries": [{"date": self.today, "recipe_id": "demo", "servings": 2, "from_freezer": False}]}, self.today)
         self.assertEqual(model.snapshot(data, self.today)["freezer"][0]["available_portions"], 2)
 
+    def test_frozen_meal_additional_ingredients_only(self):
+        data = model.change(self.data, "set_stock", {"name": "Kale", "quantity": 600, "unit": "g"}, self.today)
+        data = model.change(data, "set_stock", {"name": "Sausage", "quantity": 1, "unit": "stuk"}, self.today)
+        data = model.change(data, "upsert_recipe", {"recipe_id": "demo", "stock_amounts": {"Kale": 300, "Sausage": 1}}, self.today)
+        data = model.change(data, "add_freezer", {"recipe_id": "demo", "portions": 2, "batch_id": "b", "note": "No sausage"}, self.today)
+        data = model.change(data, "schedule_recipe", {"date": self.today, "recipe_id": "demo", "expected": None, "servings": 2, "from_freezer": True}, self.today)
+        view = model.snapshot(data, self.today)["today"]
+        self.assertFalse(view["stock_items"])
+        data = model.change(data, "schedule_recipe", {"date": self.today, "recipe_id": "demo", "expected": view["plan_identity"], "stock_amounts": {"Sausage": 1}, "expected_stock_amounts": {}}, self.today)
+        view = model.snapshot(data, self.today)["today"]
+        self.assertEqual([(x["name"], x["suggested_amount"]) for x in view["stock_items"]], [("Sausage", 1)])
+        self.assertEqual(data["stock"]["Sausage"]["quantity"], 1)
+        data = model.change(data, "take_planned_freezer", {"date": self.today, "recipe_id": "demo"}, self.today)
+        data = model.change(data, "finish_meal", {"date": self.today, "recipe_id": "demo", "stock_usage": [{"name": "Sausage", "amount": 1}]}, self.today)
+        self.assertEqual(data["stock"]["Kale"]["quantity"], 600)
+        self.assertEqual(data["stock"]["Sausage"]["quantity"], 0)
+        self.assertNotIn("b", data["freezer"])
+
     def test_calendar_months(self):
         self.assertEqual(model.quality_date(self.today), "2026-04-30")
 

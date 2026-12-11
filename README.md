@@ -263,3 +263,5 @@ This is a development preview. End-to-end testing in Home Assistant and on targe
 
 
 Prepared freezer meals can be selected in the recipe library and scheduled using `from_freezer: true` and `servings`. Scheduling reserves available batches in earliest-quality-date order, including their notes, without reducing physical stock. Replacing or moving an unstarted meal releases or moves the reservation. `take_planned_freezer` withdraws today's reserved portions once; finishing an untaken frozen meal withdraws them atomically. Frozen meal registration does not propose the original cooking ingredients and disallows refreezing; additional stock articles can be entered manually. Direct freezer consumption respects reservations. Recipe library and freezer management show available and reserved portions.
+
+Additional stock articles can be included in the frozen meal plan via `stock_amounts`, including quantities and shortage checks. Only these day-specific articles are proposed for withdrawal. `expected_stock_amounts` guards against concurrent changes. They remain editable at registration; planning does not alter either the recipe or inventory.
