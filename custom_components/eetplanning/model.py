@@ -524,11 +524,15 @@ def deduct_for_meal(data, entry, name, amount, expected=None, source=None):
 def plan_identity(entry):
     if entry is None:
         return None
-    return {"recipe_id": entry.get("recipe_id"), "label": entry.get("label")}
+    identity = {"recipe_id": entry.get("recipe_id"), "label": entry.get("label")}
+    if entry.get("from_freezer"):
+        identity["from_freezer"] = True
+        identity["freezer_allocations"] = deepcopy(entry.get("freezer_allocations", []))
+    return identity
 
 
 def plan_started(entry):
-    return bool(entry and any(entry.get(k) for k in ("stock_used", "thaw_items_done", "pantry_items_done")))
+    return bool(entry and any(entry.get(k) for k in ("stock_used", "thaw_items_done", "pantry_items_done", "freezer_taken")))
 
 
 def meal_shortages(data, entry, amounts):
@@ -541,6 +545,50 @@ def meal_shortages(data, entry, amounts):
         if r["quantity"] is not None and r["quantity"] < required:
             result.append({"name": name, "quantity": r["quantity"], "required": required, "unit": r["unit"]})
     return result
+
+
+def freezer_reserved(data, exclude_date=None):
+    reserved = {}
+    for when, entry in data.get("plan", {}).items():
+        if when == exclude_date or when in data.get("history", {}) or entry.get("freezer_taken"):
+            continue
+        for row in entry.get("freezer_allocations", []):
+            key = row["batch_id"]
+            reserved[key] = reserved.get(key, 0) + row["portions"]
+    return reserved
+
+
+def reserve_freezer(data, recipe_id, portions, when):
+    reserved = freezer_reserved(data, when)
+    remaining = portions
+    result = []
+    for key, batch in sorted(data.get("freezer", {}).items(), key=lambda item: (item[1]["quality_date"], item[1]["frozen_on"], item[0])):
+        if batch["recipe_id"] != recipe_id:
+            continue
+        count = min(remaining, max(0, batch["portions"] - reserved.get(key, 0)))
+        if count:
+            result.append({"batch_id": key, "portions": count, "note": batch.get("note"), "frozen_on": batch["frozen_on"], "quality_date": batch["quality_date"]})
+            remaining -= count
+        if not remaining:
+            return result
+    raise ValueError("Not enough unreserved freezer portions")
+
+
+def take_planned_freezer(data, entry, when):
+    if not entry.get("from_freezer") or not entry.get("freezer_allocations"):
+        raise ValueError("No frozen meal planned")
+    if entry.get("freezer_taken"):
+        return
+    other = freezer_reserved(data, when)
+    for row in entry["freezer_allocations"]:
+        key, count = row["batch_id"], row["portions"]
+        batch = data["freezer"].get(key)
+        if not batch or batch["recipe_id"] != entry["recipe_id"] or batch["portions"] - other.get(key, 0) < count:
+            raise ValueError("Reserved freezer portions unavailable; review planning")
+        batch["portions"] -= count
+        if not batch["portions"]:
+            del data["freezer"][key]
+    entry["freezer_taken"] = True
 
 
 def portion_plan(entry):
@@ -586,6 +634,8 @@ def convert_ingredient_quantity(quantity, source, target):
 
 
 def planned_stock_amounts(data, entry):
+    if entry.get("from_freezer"):
+        return dict(entry.get("stock_amounts", {}))
     recipe = data["recipes"].get(entry.get("recipe_id"), {})
     amounts = dict(recipe.get("stock_amounts", {}))
     mapped = {}
@@ -606,7 +656,7 @@ def planned_stock_amounts(data, entry):
 def recipe_stock(data, entry):
     recipe = data["recipes"].get(entry.get("recipe_id"), {})
     names = stock_names(data)
-    explicit = recipe.get("stock_items", [])
+    explicit = [] if entry.get("from_freezer") else recipe.get("stock_items", [])
     tasks = entry.get("pantry_items", [])
     amounts = planned_stock_amounts(data, entry)
     linked = [x["name"] for x in entry.get("thaw_stock", {}).values()]
@@ -715,11 +765,27 @@ def change(current, operation, p, today):
                     raise ValueError("Unknown recipe")
                 entry = {"recipe_id": rid, "label": None}
                 same_recipe = previous.get("recipe_id") == rid
+                from_freezer = e.get("from_freezer", bool(previous.get("from_freezer")) if same_recipe else False)
+                if type(from_freezer) is not bool:
+                    raise ValueError("from_freezer must be boolean")
+                same_mode = same_recipe and from_freezer == bool(previous.get("from_freezer"))
+                if plan_started(previous) and not same_mode:
+                    raise ValueError("Preparation already recorded; cannot change meal source")
+                same_recipe = same_mode
                 old_portions = portion_plan(previous if same_recipe else None)
                 portions = validate_portions(e.get("servings", old_portions["servings"]), e.get("planned_freezer_portions", old_portions["planned_freezer_portions"]))
                 if same_recipe and plan_started(previous) and portions != old_portions:
                     raise ValueError("Preparation already recorded; cannot change planned portions")
                 entry.update(portions)
+                if from_freezer:
+                    if portions["servings"] is None or portions["planned_freezer_portions"]:
+                        raise ValueError("Choose portions to eat from the freezer; no extra portions to freeze")
+                    entry["from_freezer"] = True
+                    entry["freezer_taken"] = bool(previous.get("freezer_taken")) if same_recipe else False
+                    if same_recipe and portions == old_portions:
+                        entry["freezer_allocations"] = deepcopy(previous["freezer_allocations"])
+                    else:
+                        entry["freezer_allocations"] = reserve_freezer(data, rid, portions["servings"], d)
                 for field in ("thaw_items", "pantry_items"):
                     raw = e.get(field, previous.get(field, []) if same_recipe else [])
                     if not isinstance(raw, list) or len(raw) > 20:
@@ -744,6 +810,8 @@ def change(current, operation, p, today):
                             raise ValueError("Undo the thaw withdrawal before changing its task")
                 data["plan"][d] = entry
             else:
+                if previous.get("freezer_taken"):
+                    raise ValueError("Frozen meal already withdrawn")
                 data["plan"][d] = {"recipe_id": None, "label": string(e["label"])}
     elif operation == "schedule_recipe":
         when = day(p["date"])
@@ -756,17 +824,27 @@ def change(current, operation, p, today):
         if p["expected"] != plan_identity(previous):
             raise ValueError("Planning changed; review the date again")
         same = bool(previous and previous.get("recipe_id") == rid)
+        from_freezer = p.get("from_freezer", bool(previous.get("from_freezer")) if same else False)
+        if type(from_freezer) is not bool:
+            raise ValueError("from_freezer must be boolean")
+        same_mode = same and from_freezer == bool(previous.get("from_freezer"))
         if "expected_portions" in p and p["expected_portions"] != portion_plan(previous):
             raise ValueError("Planned portions changed; review again")
-        old_portions = portion_plan(previous if same else None)
+        old_portions = portion_plan(previous if same_mode else None)
         portions = validate_portions(p.get("servings", old_portions["servings"]), p.get("planned_freezer_portions", old_portions["planned_freezer_portions"]))
-        if same and portions == old_portions:
+        if same_mode and portions == old_portions:
             return data
         if plan_started(previous):
             raise ValueError("Preparation or stock withdrawals already recorded")
         if previous and not same and p.get("replace") is not True:
             raise ValueError("Confirm replacement of the existing meal")
-        return change(data, "set_plan", {"entries": [{"date": when, "recipe_id": rid, **portions}]}, today)
+        return change(data, "set_plan", {"entries": [{"date": when, "recipe_id": rid, "from_freezer": from_freezer, **portions}]}, today)
+    elif operation == "take_planned_freezer":
+        when = day(p["date"])
+        entry = data["plan"].get(when)
+        if when != today or when in data["history"] or not entry or entry["recipe_id"] != p["recipe_id"]:
+            raise ValueError("Only today\'s planned frozen meal can be withdrawn")
+        take_planned_freezer(data, entry, when)
     elif operation == "swap_plan":
         first, second = day(p["first_date"]), day(p["second_date"])
         if first == second or min(first, second) < today:
@@ -798,6 +876,10 @@ def change(current, operation, p, today):
         if not planned or planned["recipe_id"] != rid:
             raise ValueError("Plan changed or no meal planned; refresh")
         portions = integer(p.get("portions", planned.get("planned_freezer_portions", 0)), 0, 100)
+        if planned.get("from_freezer"):
+            if portions:
+                raise ValueError("Do not refreeze already prepared frozen meals through registration")
+            take_planned_freezer(data, planned, d)
         note = freezer_note(p.get("freezer_note"))
         if note and not portions:
             raise ValueError("A freezer note requires frozen portions")
@@ -820,6 +902,9 @@ def change(current, operation, p, today):
             name = string(item["name"], 100)
             deduct_for_meal(data, planned, name, item["amount"], item.get("expected"), {"source": "finish"})
         data["history"][d] = {"recipe_id": rid, "name": data["recipes"][rid]["name"] if rid else planned["label"], "rating": rating, "portions_frozen": portions}
+        if planned.get("from_freezer"):
+            data["history"][d]["from_freezer"] = True
+            data["history"][d]["freezer_portions_used"] = planned["servings"]
     elif operation == "add_freezer":
         frozen = day(p.get("frozen_on", today))
         if frozen > today:
@@ -839,7 +924,8 @@ def change(current, operation, p, today):
         if key not in data["freezer"]:
             raise ValueError("Unknown freezer batch")
         item = data["freezer"][key]
-        item["portions"] -= integer(p.get("portions", 1), 1, item["portions"])
+        available = item["portions"] - freezer_reserved(data).get(key, 0)
+        item["portions"] -= integer(p.get("portions", 1), 1, available)
         if item["portions"] == 0:
             del data["freezer"][key]
     elif operation == "set_prep_task":
@@ -1095,7 +1181,7 @@ def snapshot(data, today, after_dinner=False):
         rid = entry["recipe_id"]
         r = data["recipes"].get(rid, {})
         amounts = planned_stock_amounts(data, entry)
-        requirements = ingredient_requirements(r, entry)
+        requirements = [] if entry.get("from_freezer") else ingredient_requirements(r, entry)
         portions = portion_plan(entry)
         return {"date": when, "name": r.get("name") or entry["label"], "recipe_id": rid,
                 "plan_identity": plan_identity(entry), "started": plan_started(entry),
@@ -1103,6 +1189,8 @@ def snapshot(data, today, after_dinner=False):
                 "stock_shortages": [] if when in data["history"] else meal_shortages(data, entry, amounts),
                 **portions, "total_portions": portions["servings"] + portions["planned_freezer_portions"] if portions["servings"] is not None else None,
                 "ingredient_requirements": requirements,
+                "from_freezer": bool(entry.get("from_freezer")), "freezer_taken": bool(entry.get("freezer_taken")),
+                "freezer_allocations": deepcopy(entry.get("freezer_allocations", [])),
                 "rating": r.get("rating"), "ingredients": r.get("ingredients", []),
                 "recipe_url": r.get("recipe_url"), "requires_registration": rid is not None,
                 "prep": [{"kind": field, "item": item, "done": item in entry.get(field + "_done", []),
@@ -1115,8 +1203,9 @@ def snapshot(data, today, after_dinner=False):
                                 for name in recipe_stock(data, entry)],
                 "done": when in data["history"]}
 
+    reserved = freezer_reserved(data)
     freezer = [
-        {"batch_id": k, **v, "name": data["recipes"].get(v["recipe_id"], {}).get("name", v["recipe_id"])}
+        {"batch_id": k, **v, "reserved_portions": reserved.get(k, 0), "available_portions": max(0, v["portions"] - reserved.get(k, 0)), "name": data["recipes"].get(v["recipe_id"], {}).get("name", v["recipe_id"])}
         for k, v in data["freezer"].items()
     ]
     freezer.sort(key=lambda x: (x["quality_date"], x["frozen_on"], x["batch_id"]))
@@ -1130,7 +1219,7 @@ def snapshot(data, today, after_dinner=False):
     return {"stock": stock, "products": products, "shopping_favorites": favorites,
             "recipe_catalog": [{"recipe_id": key, "name": r["name"], "category": r.get("category"), "rating": r.get("rating")} for key, r in data["recipes"].items()],
             "schedule": {when: {"name": data["recipes"].get(entry.get("recipe_id"), {}).get("name") or entry.get("label"),
-                                "plan_identity": plan_identity(entry), **portion_plan(entry), "started": plan_started(entry), "done": when in data["history"]}
+                                "plan_identity": plan_identity(entry), **portion_plan(entry), "from_freezer": bool(entry.get("from_freezer")), "freezer_taken": bool(entry.get("freezer_taken")), "freezer_allocations": deepcopy(entry.get("freezer_allocations", [])), "started": plan_started(entry), "done": when in data["history"]}
                          for when, entry in data["plan"].items() if when >= today},
             "storage_locations": list(STORAGE_LOCATIONS),
             "cellar_popup": deepcopy(preferences.get("cellar_popup", {})), "today": planned(today), "tomorrow": planned((d + timedelta(days=1)).isoformat()),

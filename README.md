@@ -260,3 +260,6 @@ python -m unittest discover -s tests
 ```
 
 This is a development preview. End-to-end testing in Home Assistant and on target displays is still required. Automated offer discovery, meal-plan shopping synchronization and push notifications are not implemented.
+
+
+Prepared freezer meals can be selected in the recipe library and scheduled using `from_freezer: true` and `servings`. Scheduling reserves available batches in earliest-quality-date order, including their notes, without reducing physical stock. Replacing or moving an unstarted meal releases or moves the reservation. `take_planned_freezer` withdraws today's reserved portions once; finishing an untaken frozen meal withdraws them atomically. Frozen meal registration does not propose the original cooking ingredients and disallows refreezing; additional stock articles can be entered manually. Direct freezer consumption respects reservations. Recipe library and freezer management show available and reserved portions.

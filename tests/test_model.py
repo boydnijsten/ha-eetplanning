@@ -291,6 +291,31 @@ class ModelTests(unittest.TestCase):
         self.assertEqual(action[1]["rename"], "Penne")
         self.assertEqual(action[1]["item"], "a")
 
+    def test_freezer_reservations_and_single_withdrawal(self):
+        data = model.change(self.data, "add_freezer", {"recipe_id": "demo", "portions": 3, "batch_id": "b", "note": "No sausage"}, self.today)
+        data = model.change(data, "schedule_recipe", {"date": self.today, "recipe_id": "demo", "expected": None, "servings": 2, "from_freezer": True}, self.today)
+        view = model.snapshot(data, self.today)
+        self.assertEqual(view["freezer"][0]["available_portions"], 1)
+        self.assertEqual(view["today"]["freezer_allocations"][0]["note"], "No sausage")
+        self.assertFalse(view["today"]["stock_items"])
+        with self.assertRaises(ValueError):
+            model.change(data, "consume_freezer", {"batch_id": "b", "portions": 2}, self.today)
+        with self.assertRaises(ValueError):
+            model.change(data, "schedule_recipe", {"date": "2026-02-01", "recipe_id": "demo", "expected": None, "servings": 2, "from_freezer": True}, self.today)
+        taken = model.change(data, "take_planned_freezer", {"date": self.today, "recipe_id": "demo"}, self.today)
+        self.assertEqual(taken["freezer"]["b"]["portions"], 1)
+        taken = model.change(taken, "take_planned_freezer", {"date": self.today, "recipe_id": "demo"}, self.today)
+        done = model.change(taken, "finish_meal", {"date": self.today, "recipe_id": "demo"}, self.today)
+        self.assertEqual(done["freezer"]["b"]["portions"], 1)
+        self.assertEqual(done["history"][self.today]["freezer_portions_used"], 2)
+
+    def test_freezer_plan_replacement_releases_reservation(self):
+        data = model.change(self.data, "add_freezer", {"recipe_id": "demo", "portions": 2, "batch_id": "b"}, self.today)
+        data = model.change(data, "set_plan", {"entries": [{"date": self.today, "recipe_id": "demo", "servings": 2, "from_freezer": True}]}, self.today)
+        self.assertEqual(model.snapshot(data, self.today)["freezer"][0]["available_portions"], 0)
+        data = model.change(data, "set_plan", {"entries": [{"date": self.today, "recipe_id": "demo", "servings": 2, "from_freezer": False}]}, self.today)
+        self.assertEqual(model.snapshot(data, self.today)["freezer"][0]["available_portions"], 2)
+
     def test_calendar_months(self):
         self.assertEqual(model.quality_date(self.today), "2026-04-30")
 

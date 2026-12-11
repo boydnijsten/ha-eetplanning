@@ -27,7 +27,7 @@ set_plan:
         object:
 schedule_recipe:
   name: Schedule a recipe
-  description: "Payload: date, recipe_id, expected (current plan_identity object or null for empty date), optional servings, planned_freezer_portions, expected_portions (previous servings and planned_freezer_portions object), replace (true to explicitly replace a different existing meal). Only unfinished dates from today onwards; blocks started meals and concurrent changes. No stock or shopping mutations."
+  description: "Payload: date, recipe_id, expected (current plan_identity object or null for empty date), optional from_freezer (boolean), servings, planned_freezer_portions, expected_portions (previous servings and planned_freezer_portions object), replace (true to explicitly replace a different existing meal). Only unfinished dates from today onwards; blocks started meals and concurrent changes. No stock or shopping mutations."
   fields:
     payload:
       required: true
@@ -150,6 +150,15 @@ delete_product:
 delete_stock:
   name: Delete a stock article
   description: "Payload: name, confirm (true), optional expected_quantity and expected_unit. Removes the article and its inventory references; linked library products remain unlinked. Blocks articles already withdrawn for an unfinished meal. Recipe ingredients, completed meals and shopping to-do items remain unchanged."
+  fields:
+    payload:
+      required: true
+      selector:
+        object:
+
+take_planned_freezer:
+  name: Withdraw planned freezer meal
+  description: "Payload: date (today), recipe_id. Withdraws reserved batches once; repeat calls are idempotent."
   fields:
     payload:
       required: true
