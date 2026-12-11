@@ -719,6 +719,8 @@ def change(current, operation, p, today):
             r["ingredients"] = [string(i) for i in items]
         if "ingredients" in p and old.get("ingredient_amounts") and "ingredient_amounts" not in p and r["ingredients"] != old.get("ingredients"):
             raise ValueError("Update ingredient_amounts instead of replacing structured ingredients with text")
+        if "preparation_minutes" in p:
+            r["preparation_minutes"] = None if p["preparation_minutes"] is None else integer(p["preparation_minutes"], 1, 1440)
         if "base_servings" in p:
             r["base_servings"] = None if p["base_servings"] is None else integer(p["base_servings"], 1, 100)
         if "ingredient_amounts" in p:
@@ -1169,6 +1171,7 @@ def recipe_details(data, recipe_id):
     return {
         "recipe_id": recipe_id, "name": recipe["name"], "category": recipe.get("category"),
         "rating": recipe.get("rating"), "ingredients": deepcopy(recipe.get("ingredients", [])),
+        "preparation_minutes": recipe.get("preparation_minutes"),
         "base_servings": recipe.get("base_servings"), "ingredient_amounts": deepcopy(recipe.get("ingredient_amounts", [])),
         "instructions": deepcopy(recipe.get("instructions", [])), "notes": recipe.get("notes"),
         "recipe_url": recipe.get("recipe_url"), "times_registered": len(history),
@@ -1226,8 +1229,26 @@ def snapshot(data, today, after_dinner=False):
     for name, record in stock.items():
         record["product_ids"] = [key for key, product in products.items() if product.get("stock_name") == name]
     favorites = list(dict.fromkeys([*stock, *[x for x in preferences.get("shopping_favorites", []) if isinstance(x, str)]]))
+    history_stats = {}
+    for when, entry in data.get("history", {}).items():
+        rid = entry.get("recipe_id")
+        if rid:
+            stats = history_stats.setdefault(rid, {"last_registered": None, "times_registered": 0})
+            stats["times_registered"] += 1
+            if stats["last_registered"] is None or when > stats["last_registered"]:
+                stats["last_registered"] = when
+    freezer_stats = {}
+    for b in freezer:
+        stats = freezer_stats.setdefault(b["recipe_id"], {"freezer_portions": 0, "freezer_available": 0})
+        stats["freezer_portions"] += b["portions"]
+        stats["freezer_available"] += b["available_portions"]
+    catalog = [{"recipe_id": key, "name": r["name"], "category": r.get("category"), "rating": r.get("rating"),
+                "preparation_minutes": r.get("preparation_minutes"), "base_servings": r.get("base_servings"),
+                **history_stats.get(key, {"last_registered": None, "times_registered": 0}),
+                **freezer_stats.get(key, {"freezer_portions": 0, "freezer_available": 0})}
+               for key, r in data["recipes"].items()]
     return {"stock": stock, "products": products, "shopping_favorites": favorites,
-            "recipe_catalog": [{"recipe_id": key, "name": r["name"], "category": r.get("category"), "rating": r.get("rating")} for key, r in data["recipes"].items()],
+            "recipe_catalog": catalog,
             "schedule": {when: {"name": data["recipes"].get(entry.get("recipe_id"), {}).get("name") or entry.get("label"),
                                 "plan_identity": plan_identity(entry), **portion_plan(entry), "from_freezer": bool(entry.get("from_freezer")), "freezer_taken": bool(entry.get("freezer_taken")), "freezer_allocations": deepcopy(entry.get("freezer_allocations", [])), "stock_amounts": deepcopy(entry.get("stock_amounts", {})), "started": plan_started(entry), "done": when in data["history"]}
                          for when, entry in data["plan"].items() if when >= today},

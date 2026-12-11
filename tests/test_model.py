@@ -334,6 +334,26 @@ class ModelTests(unittest.TestCase):
         self.assertEqual(data["stock"]["Sausage"]["quantity"], 0)
         self.assertNotIn("b", data["freezer"])
 
+    def test_recipe_catalog_time_history_and_freezer_summary(self):
+        data = model.change(self.data, "upsert_recipe", {"recipe_id": "demo", "preparation_minutes": 35}, self.today)
+        data = model.change(data, "add_freezer", {"recipe_id": "demo", "portions": 3, "batch_id": "b"}, self.today)
+        data = model.change(data, "schedule_recipe", {"date": self.today, "recipe_id": "demo", "expected": None, "servings": 2, "from_freezer": True}, self.today)
+        row = model.snapshot(data, self.today)["recipe_catalog"][0]
+        self.assertEqual(row["preparation_minutes"], 35)
+        self.assertEqual(row["freezer_available"], 1)
+        self.assertEqual(row["freezer_portions"], 3)
+        self.assertIsNone(row["last_registered"])
+        self.assertEqual(model.recipe_details(data, "demo")["preparation_minutes"], 35)
+        data = model.change(data, "finish_meal", {"date": self.today, "recipe_id": "demo"}, self.today)
+        row = model.snapshot(data, self.today)["recipe_catalog"][0]
+        self.assertEqual(row["last_registered"], self.today)
+        self.assertEqual(row["times_registered"], 1)
+        self.assertEqual(row["freezer_available"], 1)
+        data = model.change(data, "upsert_recipe", {"recipe_id": "demo", "preparation_minutes": None}, self.today)
+        self.assertIsNone(model.snapshot(data, self.today)["recipe_catalog"][0]["preparation_minutes"])
+        with self.assertRaises(ValueError):
+            model.change(data, "upsert_recipe", {"recipe_id": "demo", "preparation_minutes": 0}, self.today)
+
     def test_calendar_months(self):
         self.assertEqual(model.quality_date(self.today), "2026-04-30")
 

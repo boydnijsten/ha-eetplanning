@@ -734,40 +734,80 @@ class EetplanningCard extends HTMLElement {
   }
   renderRecipeCatalog(body,a){
     const container=this.node("div",undefined,"recipe-catalog");
-    const filters=this.node("div",undefined,"recipe-filters");
-    const search=this.node("input");search.type="search";search.placeholder="Zoek gerecht…";search.value=this.recipeQuery||"";search.setAttribute("aria-label","Zoek gerecht");
-    const category=this.node("select");category.setAttribute("aria-label","Categorie gerechten");
-    const categories=[...new Set((a.recipe_catalog||[]).map(r=>r.category).filter(Boolean))].sort((a,b)=>a.localeCompare(b,"nl"));
-    for(const value of ["",...categories]){const opt=this.node("option",value||"Alle categorieën");opt.value=value;category.append(opt);}if(!categories.includes(this.recipeCategory))this.recipeCategory="";category.value=this.recipeCategory;
-    const rating=this.node("select");rating.setAttribute("aria-label","Beoordeling filter");
-    for(const [value,label] of RECIPE_RATING_FILTERS){const opt=this.node("option",label);opt.value=value;rating.append(opt);}rating.value=this.recipeRating||"";
-    filters.append(search,category,rating);
+    const filters=this.node("div",undefined,"recipe-list-controls");
+    const searchRow=this.node("div",undefined,"row recipe-search-row");
+    const search=this.node("input",undefined,"spacer");search.type="search";search.placeholder="Zoek gerecht…";search.value=this.recipeQuery||"";search.setAttribute("aria-label","Zoek gerecht");
+    const rating=this.node("select");rating.setAttribute("aria-label","Minimumbeoordeling");
+    for(const [value,label] of RECIPE_RATING_FILTERS){const opt=this.node("option",value?label:"Alle sterren");opt.value=value;rating.append(opt);}rating.value=this.recipeRating||"";
+    searchRow.append(search,rating);filters.append(searchRow);
+    const sort=this.recipeSort||"rating";
+    const sortBar=this.node("div",undefined,"recipe-sort-bar");
+    sortBar.setAttribute("aria-label","Sortering recepten");
+    for(const [key,label,icon] of [["rating","Waardering","star"],["name","A–Z","sort-alphabetical-ascending"],["recent","Laatst gegeten","history"],["freezer","Vriezer","snowflake"],["time","Bereidingstijd","clock-outline"]]){
+      const selected=sort===key,b=this.button("",()=>{if(selected)this.recipeSortReverse=!this.recipeSortReverse;else{this.recipeSort=key;this.recipeSortReverse=false;}this.render();},false,"recipe-sort-button"+(selected?" active":""));
+      b.append(this.icon(icon),this.node("span",label));if(selected){const reverse=Boolean(this.recipeSortReverse);b.append(this.icon(reverse?"arrow-up":"arrow-down","sort-direction"));}
+      b.setAttribute("aria-pressed",String(selected));b.title=selected?"Tik opnieuw om de sorteervolgorde om te keren":label;sortBar.append(b);
+    }filters.append(sortBar);
+    const categories=[...new Set((a.recipe_catalog||[]).map(r=>r.category||"overig"))].sort((a,b)=>a.localeCompare(b,"nl"));
+    if(!categories.includes(this.recipeCategory))this.recipeCategory="";
+    const categoryBar=this.node("div",undefined,"recipe-category-bar");
+    categoryBar.setAttribute("aria-label","Receptcategorieën");
+    const labels={"AVG ovenaardappelen":"AVG · oven","AVG overig":"AVG", "stamppot/ovenschotel":"Stamppot & oven"};
+    for(const value of ["",...categories]){
+      const active=(this.recipeCategory||"")===value;
+      const b=this.button(value?(labels[value]||value.charAt(0).toUpperCase()+value.slice(1)):"Alle",()=>{this.recipeCategory=value;this.render();},false,"recipe-category-button"+(active?" active":""));
+      b.setAttribute("aria-pressed",String(active));categoryBar.append(b);
+    }filters.append(categoryBar);
     const freezerBar=this.node("div",undefined,"recipe-freezer-toolbar");
     const available=(a.freezer||[]).reduce((sum,b)=>sum+(b.available_portions??b.portions),0),total=(a.freezer||[]).reduce((sum,b)=>sum+b.portions,0);
-    const filter=this.button("",()=>{this.recipeFreezerOnly=!this.recipeFreezerOnly;this.render();},false,"back"+(this.recipeFreezerOnly?" active":""));filter.append(this.icon("snowflake"),this.node("span",this.recipeFreezerOnly?"Alle recepten":"Uit vriezer · "+available+" vrij"));filter.setAttribute("aria-pressed",String(Boolean(this.recipeFreezerOnly)));
+    const filter=this.button("",()=>{this.recipeFreezerOnly=!this.recipeFreezerOnly;this.render();},false,"back"+(this.recipeFreezerOnly?" active":""));filter.append(this.icon("snowflake"),this.node("span","Uit vriezer · "+available+" vrij"));filter.setAttribute("aria-pressed",String(Boolean(this.recipeFreezerOnly)));
+    const group=this.button("",()=>{this.recipeGrouped=this.recipeGrouped===false;this.render();},false,"back"+(this.recipeGrouped!==false?" active":""));group.append(this.icon("format-list-group"),this.node("span","Groeperen"));group.setAttribute("aria-pressed",String(this.recipeGrouped!==false));
     const manage=this.button("Vriezer beheren · "+total,()=>this.openPopup("freezer"),false,"back");
-    freezerBar.append(filter,manage);container.append(freezerBar);
+    freezerBar.append(filter,group,manage);filters.append(freezerBar);
     const list=this.node("div",undefined,"recipe-list");container.append(filters,list);body.append(container);
     const update=(target)=>{const live=target?.closest(".recipe-catalog")?.querySelector(".recipe-list")||list;this.fillRecipeCatalog(live,a);};
     search.oninput=ev=>{this.recipeQuery=ev.currentTarget.value;update(ev.currentTarget);};
-    category.onchange=ev=>{this.recipeCategory=ev.currentTarget.value;update(ev.currentTarget);};
     rating.onchange=ev=>{this.recipeRating=ev.currentTarget.value;update(ev.currentTarget);};
     this.fillRecipeCatalog(list,a);
   }
   fillRecipeCatalog(list,a){
     list.replaceChildren();
-    const q=(this.recipeQuery||"").toLocaleLowerCase("nl");
-    const catalog=(a.recipe_catalog||[]).filter(r=>(!this.recipeFreezerOnly||(a.freezer||[]).some(b=>b.recipe_id===r.recipe_id&&(b.available_portions??b.portions)>0))&&[r.name,r.category].filter(Boolean).join(" ").toLocaleLowerCase("nl").includes(q)&&(!this.recipeCategory||r.category===this.recipeCategory)&&recipeRatingMatches(r.rating,this.recipeRating)).sort((a,b)=>a.name.localeCompare(b.name,"nl"));
+    const q=(this.recipeQuery||"").toLocaleLowerCase("nl"),sort=this.recipeSort||"rating",reverse=Boolean(this.recipeSortReverse);
+    const counts=new Map();
+    for(const batch of a.freezer||[]){const c=counts.get(batch.recipe_id)||{available:0,total:0,expiring:false};c.available+=batch.available_portions??batch.portions;c.total+=batch.portions;c.expiring||=(a.expiring||[]).some(x=>x.batch_id===batch.batch_id);counts.set(batch.recipe_id,c);}
+    const count=r=>counts.get(r.recipe_id)||{available:0,total:0,expiring:false};
+    const catalog=(a.recipe_catalog||[]).filter(r=>(!this.recipeFreezerOnly||count(r).available>0)&&[r.name,r.category].filter(Boolean).join(" ").toLocaleLowerCase("nl").includes(q)&&(!this.recipeCategory||(r.category||"overig")===this.recipeCategory)&&recipeRatingMatches(r.rating,this.recipeRating));
+    const compare=(x,y)=>{
+      let c=0;
+      if(sort==="name")c=x.name.localeCompare(y.name,"nl");
+      if(sort==="rating"){if((x.rating==null)!==(y.rating==null))return x.rating==null?1:-1;c=(y.rating||0)-(x.rating||0);}
+      if(sort==="recent"){if(!x.last_registered!==!y.last_registered)return x.last_registered?-1:1;c=(y.last_registered||"").localeCompare(x.last_registered||"");}
+      if(sort==="freezer")c=count(y).available-count(x).available;
+      if(sort==="time"){if((x.preparation_minutes==null)!==(y.preparation_minutes==null))return x.preparation_minutes==null?1:-1;c=(x.preparation_minutes||0)-(y.preparation_minutes||0);}
+      return (reverse?-c:c)||x.name.localeCompare(y.name,"nl");
+    };
+    catalog.sort(compare);
     list.append(this.node("div",catalog.length+" gerechten","small recipe-list-count"));
-    for(const r of catalog){
-      const row=this.node("div",undefined,"recipe-library-line");row.dataset.key=r.recipe_id;
-      const button=this.button("",()=>this.openRecipe(r.recipe_id,!this.libraryCard),false,"recipe-catalog-row");
-      const info=this.node("div",undefined,"spacer");info.append(this.node("strong",r.name),this.node("div",r.category||"","small"));
-      const batches=(a.freezer||[]).filter(b=>b.recipe_id===r.recipe_id);const available=batches.reduce((n,b)=>n+(b.available_portions??b.portions),0);
-      if(batches.length){const tag=this.node("div",undefined,"recipe-freezer-tag");tag.append(this.icon("snowflake"),this.node("span",available+" vrij · "+batches.reduce((n,b)=>n+b.portions,0)+" totaal"));if(batches.some(b=>(a.expiring||[]).some(x=>x.batch_id===b.batch_id)))tag.classList.add("warn");info.append(tag);}
-      button.append(info);const rating=this.ratingSummary(r.rating);if(rating)button.append(rating);button.append(this.icon("chevron-right"));
-      const schedule=this.button("",()=>this.openRecipeForSchedule(r.recipe_id),false,"back recipe-plan-icon");schedule.append(this.icon("calendar-plus"));schedule.title="Inplannen";schedule.setAttribute("aria-label","Inplannen: "+r.name);
-      row.append(button,schedule);list.append(row);
+    const groups=new Map();
+    for(const r of catalog){const key=this.recipeGrouped!==false&&!this.recipeCategory?r.category||"overig":"";if(!groups.has(key))groups.set(key,[]);groups.get(key).push(r);}
+    // Keep headings predictable: categories alphabetical, sorting within each group.
+    const ordered=[...groups].sort(([x],[y])=>x.localeCompare(y,"nl"));
+    for(const [category,recipes] of ordered){
+      if(category){const heading=this.node("div",undefined,"recipe-group-heading");heading.append(this.node("strong",category.charAt(0).toUpperCase()+category.slice(1)),this.node("span",String(recipes.length),"small"));list.append(heading);}
+      for(const r of recipes){
+        const row=this.node("div",undefined,"recipe-library-line recipe-overview-row");row.dataset.key=r.recipe_id;
+        const button=this.button("",()=>this.openRecipe(r.recipe_id,!this.libraryCard),false,"recipe-catalog-row");
+        const info=this.node("div",undefined,"recipe-name-cell");info.append(this.node("strong",r.name));
+        if(!category)info.append(this.node("div",r.category||"","small"));
+        const c=count(r);if(c.total){const tag=this.node("div",undefined,"recipe-freezer-tag");tag.append(this.icon("snowflake"),this.node("span",c.available+" vrij"+(c.available!==c.total?" / "+c.total:"")+" porties"));if(c.expiring)tag.classList.add("warn");info.append(tag);}
+        const rating=this.node("div",undefined,"recipe-rating-cell");rating.append(this.ratingSummary(r.rating)||this.node("span","—","small"));
+        const meta=this.node("div",undefined,"recipe-row-meta");
+        meta.append(this.node("span",r.last_registered?this.fmt(r.last_registered,true):"Nog niet gegeten","recipe-last-eaten"),this.node("span",r.preparation_minutes!=null?r.preparation_minutes+" min":"— min","recipe-time"));
+        const extra=this.node("div",undefined,"recipe-row-extra");extra.append(this.node("span",r.times_registered!=null?r.times_registered+"× gegeten":"—","small"),this.node("span",r.base_servings?r.base_servings+" personen":"— personen","small"));
+        button.append(info,rating,meta,extra);
+        const schedule=this.button("",()=>this.openRecipeForSchedule(r.recipe_id),false,"back recipe-plan-icon");schedule.append(this.icon("calendar-plus"));schedule.title="Inplannen";schedule.setAttribute("aria-label","Inplannen: "+r.name);
+        row.append(button,schedule);list.append(row);
+      }
     }
     if(!catalog.length)list.append(this.node("div","Geen gerechten gevonden","small"));
   }
@@ -856,11 +896,13 @@ class EetplanningCard extends HTMLElement {
     if(ok){this.recipePlannedDate=when;this.recipeServings=this.scheduleServings+this.scheduleFrozen;this.scheduleOpen=false;this.scheduleNotice="✓ Ingepland op "+this.fmt(when)+" · "+this.recipeServings+" porties";this.render();}
   }
   beginRecipeEdit(r){
-    this.recipeEditor={base_servings:r.base_servings??"",rows:(r.ingredient_amounts?.length?r.ingredient_amounts:r.ingredients.map(name=>({name,quantity:null,unit:null,scale:true}))).map(row=>({...row,quantity:row.quantity??"",unit:row.unit||""})),instructions:(r.instructions||[]).join("\n")};
+    this.recipeEditor={preparation_minutes:r.preparation_minutes??"",base_servings:r.base_servings??"",rows:(r.ingredient_amounts?.length?r.ingredient_amounts:r.ingredients.map(name=>({name,quantity:null,unit:null,scale:true}))).map(row=>({...row,quantity:row.quantity??"",unit:row.unit||""})),instructions:(r.instructions||[]).join("\n")};
     this.error="";this.render();
   }
   async saveRecipeEdit(){
     const e=this.recipeEditor,r=this.recipeDetail;if(!e||!r||this.busy)return;
+    const minutes=e.preparation_minutes===""?null:Number(e.preparation_minutes);
+    if(minutes!==null&&(!Number.isInteger(minutes)||minutes<1||minutes>1440)){this.error="Bereidingstijd: vul 1 tot 1440 minuten in, of laat leeg.";this.render();return;}
     const base=e.base_servings===""?null:Number(e.base_servings);
     if(base!==null&&(!Number.isInteger(base)||base<1||base>100)){this.error="Kies een basis voor 1 tot 100 personen.";this.render();return;}
     const rows=[];
@@ -871,7 +913,7 @@ class EetplanningCard extends HTMLElement {
       rows.push({name,quantity,unit:row.unit.trim()||null,scale:row.scale,stock_name:row.stock_name||null});
     }
     const instructions=e.instructions.split("\n").map(x=>x.trim()).filter(Boolean);
-    if(await this.call("upsert_recipe",{recipe_id:r.recipe_id,base_servings:base,ingredient_amounts:rows,ingredients:[],instructions})){
+    if(await this.call("upsert_recipe",{recipe_id:r.recipe_id,preparation_minutes:minutes,base_servings:base,ingredient_amounts:rows,ingredients:[],instructions})){
       this.recipeEditor=null;await this.openRecipe(r.recipe_id,this.recipeFromCatalog,this.recipePlannedDate);
     }
   }
@@ -881,6 +923,7 @@ class EetplanningCard extends HTMLElement {
     const base=this.node("label",undefined,"stock-edit-field");
     base.append(this.node("span","Basisrecept voor (personen)"));
     const people=this.node("input");people.type="number";people.min="1";people.max="100";people.step="1";people.value=e.base_servings;people.placeholder="Nog onbekend";people.setAttribute("aria-label","Basisrecept personen");people.oninput=ev=>{e.base_servings=ev.currentTarget.value;};base.append(people);results.append(base);
+    const timing=this.node("label",undefined,"stock-edit-field");timing.append(this.node("span","Totale bereidingstijd (minuten)"));const minutes=this.node("input");minutes.type="number";minutes.min="1";minutes.max="1440";minutes.step="1";minutes.value=e.preparation_minutes;minutes.placeholder="Nog onbekend";minutes.setAttribute("aria-label","Totale bereidingstijd");minutes.oninput=ev=>{e.preparation_minutes=ev.currentTarget.value;};timing.append(minutes);results.append(timing);
     e.rows.forEach((row,i)=>{
       const box=this.node("div",undefined,"recipe-edit-row");box.dataset.key=String(i);
       const name=this.node("input");name.value=row.name;name.maxLength=500;name.placeholder="Ingrediënt";name.setAttribute("aria-label","Ingrediënt "+(i+1));name.oninput=ev=>{row.name=ev.currentTarget.value;};
@@ -931,6 +974,7 @@ class EetplanningCard extends HTMLElement {
       results.append(this.node("div",r.name,"title"),this.node("div",r.category||"","small"));
       const rating=this.ratingSummary(r.rating);results.append(rating||this.node("div","Nog niet beoordeeld","small"));
       const stats=this.node("div",undefined,"recipe-stats");
+      if(r.preparation_minutes!=null){const timing=this.node("div",undefined,"recipe-stat");timing.append(this.node("div","Bereidingstijd","small"),this.node("strong",r.preparation_minutes+" min"));stats.append(timing);}
       for(const [label,value] of [["Geregistreerd",r.times_registered+"×"],["Laatst gegeten",r.last_registered?this.fmt(r.last_registered,true):"Nog niet"],["In de vriezer",r.freezer_portions+" porties"]]){
         const item=this.node("div",undefined,"recipe-stat");item.append(this.node("div",label,"small"),this.node("strong",value));stats.append(item);
       }results.append(stats);
@@ -1651,6 +1695,10 @@ class EetplanningCard extends HTMLElement {
       .recipe-edit-row{border:1px solid var(--divider-color);border-radius:8px;padding:8px}.recipe-quantity-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}.recipe-quantity-fields input{min-width:0;width:100%;box-sizing:border-box}.recipe-quantity-fields label{grid-column:1/-1}.recipe-quantity-fields input[type=checkbox]{width:auto}.recipe-servings .step{flex-shrink:0}
       .recipe-open{flex-shrink:0;display:flex;align-items:center;justify-content:center;min-width:36px;padding:7px}.recipe-open span:empty{display:none}
       .recipe-results{display:flex;flex-direction:column;gap:12px}.recipe-section{border-top:1px solid var(--divider-color);padding:10px 0}.recipe-section h3{margin:0 0 8px;font-size:15px}.recipe-section ul,.recipe-section ol{margin:0;padding-inline-start:24px}.recipe-section li{padding:4px 0;white-space:pre-wrap;overflow-wrap:anywhere}.recipe-notes{white-space:pre-wrap;overflow-wrap:anywhere}
+      .recipe-catalog .recipe-list{display:flex;flex-direction:column;gap:0;min-width:0}.recipe-list-controls{display:flex;flex-direction:column;gap:6px;min-width:0}.recipe-search-row{margin:0}.recipe-search-row input{min-width:0;width:100%}.recipe-search-row select{max-width:42%;min-width:0}.recipe-sort-bar,.recipe-category-bar{display:flex;flex-wrap:wrap;gap:4px;align-items:stretch}.recipe-sort-button,.recipe-category-button{min-height:40px;font-size:12px;padding:5px 8px;display:flex;gap:4px;align-items:center;justify-content:center;flex:0 0 auto}.recipe-sort-button.active,.recipe-category-button.active{background:var(--primary-color);color:var(--text-primary-color,#fff);font-weight:600}.recipe-sort-button ha-icon{--mdc-icon-size:16px;flex-shrink:0}.recipe-sort-button .sort-direction{--mdc-icon-size:13px}.recipe-group-heading{display:flex;align-items:center;justify-content:space-between;background:var(--secondary-background-color);padding:7px 9px;border-radius:6px;margin:9px 0 2px;font-size:13px}.recipe-library-line.recipe-overview-row{border:0;border-bottom:1px solid var(--divider-color);border-radius:0;overflow:visible;gap:3px;align-items:center}.recipe-library-line.recipe-overview-row .recipe-catalog-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 8px;align-items:center;padding:8px 4px;min-height:52px;background:transparent;border:0;border-radius:0;flex:1;min-width:0;text-align:left}.recipe-name-cell{min-width:0;overflow-wrap:anywhere;line-height:1.35}.recipe-rating-cell{text-align:right;white-space:nowrap}.recipe-row-meta{grid-column:1/-1;display:flex;gap:8px;flex-wrap:wrap;color:var(--secondary-text-color);font-size:11px}.recipe-row-extra{display:none}.recipe-plan-icon{align-self:center;flex-shrink:0}.recipe-library-line .rating-summary{margin:0}
+      @container (min-width:560px){.recipe-library-line.recipe-overview-row .recipe-catalog-row{grid-template-columns:minmax(0,1fr) 100px minmax(100px,160px)}.recipe-row-meta{grid-column:auto;display:flex;flex-direction:column;gap:2px}.recipe-rating-cell{text-align:left}}
+      @container (min-width:850px){.recipe-library-line.recipe-overview-row .recipe-catalog-row{grid-template-columns:minmax(0,1fr) 120px minmax(130px,190px) minmax(90px,130px)}.recipe-row-extra{display:flex;flex-direction:column;gap:2px}.recipe-sort-bar{flex-wrap:nowrap}}
+      @container (max-width:400px){.recipe-sort-button{flex:1 1 28%;font-size:11px;min-width:0}.recipe-sort-button ha-icon{--mdc-icon-size:14px}.recipe-category-button{font-size:11px;min-height:36px}.recipe-search-row select{max-width:42%}.recipe-library-line .rating-stars{font-size:12px;letter-spacing:0}}
       .recipe-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}.recipe-stat{border:1px solid var(--divider-color);padding:8px;border-radius:8px;overflow-wrap:anywhere}.recipe-history,.recipe-catalog-row{display:flex;align-items:center;gap:8px;padding:8px;border-bottom:1px solid var(--divider-color)}.recipe-catalog-row{text-align:left;width:100%;height:auto}.recipe-catalog-row .spacer,.recipe-history .spacer{min-width:0;overflow-wrap:anywhere}
       .library-row{display:flex;align-items:center;gap:6px;border:1px solid var(--divider-color);border-radius:8px;padding:8px;min-height:48px;box-sizing:border-box}
       .library-row .spacer{min-width:0}.library-row button{flex-shrink:0;font-size:12px}
