@@ -3,6 +3,7 @@ import asyncio
 import logging
 from datetime import timedelta
 from copy import deepcopy
+from homeassistant.core import callback
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers import dispatcher
 from homeassistant.helpers.event import async_track_time_interval
@@ -49,6 +50,7 @@ class Database:
         self._stop_interval = async_track_time_interval(self.hass, self._queue_sync, timedelta(minutes=1))
         self._queue_sync()
 
+    @callback
     def _queue_sync(self, *_):
         if not self._stopped and (self._sync_task is None or self._sync_task.done()):
             self._sync_task = self.hass.async_create_task(self.sync_replenishment())

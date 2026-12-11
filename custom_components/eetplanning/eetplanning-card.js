@@ -132,9 +132,10 @@ class EetplanningCard extends HTMLElement {
     const state=value.states[this.config?.entity];
     const shoppingState=value.states[this.config?.shopping_entity];
     const shoppingChanged=shoppingState!==this._shoppingState;
+    const autoChanged=JSON.stringify(state?.attributes?.automatic_shopping||{})!==JSON.stringify(this._state?.attributes?.automatic_shopping||{});
     this._shoppingState=shoppingState;
     if(this.libraryCard){if(state!==this._state){this._state=state;this.render();}return;}
-    if((shoppingChanged||this.shoppingItems===null)&&!this.shoppingLoading&&!this.busy&&shoppingState) this.loadShopping();
+    if((shoppingChanged||autoChanged||this.shoppingItems===null)&&!this.shoppingLoading&&!this.busy&&shoppingState) this.loadShopping();
     if(state===this._state) { this.observeCellar(value);if(shoppingChanged && (this.tab==="shopping"||this.popup)) this.render(); return; }
     this._state=state;
     const t=state?.attributes?.today;
@@ -306,6 +307,7 @@ class EetplanningCard extends HTMLElement {
         if(this.undoStacks[kind].length>50) this.undoStacks[kind].shift();
       }
       if(service==="finish_meal") this.resetForm();
+      if(!this.libraryCard&&["set_stock","adjust_stock","record_stock_use","finish_meal","set_prep_task","undo_inventory","set_preferences","upsert_product","add_product_to_stock","delete_product","delete_stock"].includes(service)&&this._hass.states[this.config.shopping_entity])await this.loadShopping();
       return true;
     } catch(e) { this.error=e.message||String(e); return false; }
     finally { this.busy=false; this.render(); }

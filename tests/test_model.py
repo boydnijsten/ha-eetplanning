@@ -275,6 +275,22 @@ class ModelTests(unittest.TestCase):
         self.assertIsNone(action)
         self.assertEqual(ledger["Pasta"]["mode"], "manual")
 
+    def test_replenishment_unknown_keeps_owned_and_rename_updates(self):
+        data = model.change(self.data, "set_stock", {"name": "Pasta", "quantity": 0, "minimum": 1}, self.today)
+        data["replenishment_ledger"], action = model.replenishment_step(data, [])
+        item = {"uid": "a", "summary": "Pasta", "description": action[1]["description"], "status": "needs_action"}
+        data["replenishment_ledger"], action = model.replenishment_step(data, [item])
+        self.assertIsNone(action)
+        unknown = model.change(data, "set_stock", {"name": "Pasta", "quantity": None}, self.today)
+        ledger, action = model.replenishment_step(unknown, [item])
+        self.assertIsNone(action)
+        self.assertEqual(ledger["Pasta"]["mode"], "owned")
+        renamed = model.change(data, "set_stock", {"name": "Pasta", "new_name": "Penne"}, self.today)
+        ledger, action = model.replenishment_step(renamed, [item])
+        self.assertEqual(action[0], "update_item")
+        self.assertEqual(action[1]["rename"], "Penne")
+        self.assertEqual(action[1]["item"], "a")
+
     def test_calendar_months(self):
         self.assertEqual(model.quality_date(self.today), "2026-04-30")
 
