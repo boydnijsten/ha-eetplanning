@@ -763,12 +763,24 @@ class EetplanningCard extends HTMLElement {
     const filter=this.button("",()=>{this.recipeFreezerOnly=!this.recipeFreezerOnly;this.render();},false,"back"+(this.recipeFreezerOnly?" active":""));filter.append(this.icon("snowflake"),this.node("span","Uit vriezer · "+available+" vrij"));filter.setAttribute("aria-pressed",String(Boolean(this.recipeFreezerOnly)));
     const group=this.button("",()=>{this.recipeGrouped=this.recipeGrouped===false;this.render();},false,"back"+(this.recipeGrouped!==false?" active":""));group.append(this.icon("format-list-group"),this.node("span","Groeperen"));group.setAttribute("aria-pressed",String(this.recipeGrouped!==false));
     const manage=this.button("Vriezer beheren · "+total,()=>this.openPopup("freezer"),false,"back");
-    freezerBar.append(filter,group,manage);filters.append(freezerBar);
+    freezerBar.append(filter,group,manage);
+    const frequency=this.node("label",undefined,"recipe-frequency-preference");
+    frequency.append(this.node("span","Gegeten in","small"));
+    const period=this.node("select");period.setAttribute("aria-label","Periode eetfrequentie");
+    for(const months of ["1","3","6"]){const option=this.node("option",months+(months==="1"?" maand":" maanden"));option.value=months;period.append(option);}
+    period.value=this.recipeFrequencyPeriod();
+    period.onchange=ev=>{this.recipeFrequencyMonths=ev.currentTarget.value;try{localStorage.setItem("eetplanning.recipeFrequencyMonths",this.recipeFrequencyMonths);}catch(e){}this.render();};
+    frequency.append(period);freezerBar.append(frequency);filters.append(freezerBar);
     const list=this.node("div",undefined,"recipe-list");container.append(filters,list);body.append(container);
     const update=(target)=>{const live=target?.closest(".recipe-catalog")?.querySelector(".recipe-list")||list;this.fillRecipeCatalog(live,a);};
     search.oninput=ev=>{this.recipeQuery=ev.currentTarget.value;update(ev.currentTarget);};
     rating.onchange=ev=>{this.recipeRating=ev.currentTarget.value;update(ev.currentTarget);};
     this.fillRecipeCatalog(list,a);
+  }
+  recipeFrequencyPeriod(){
+    if(!this.recipeFrequencyMonths){try{this.recipeFrequencyMonths=localStorage.getItem("eetplanning.recipeFrequencyMonths");}catch(e){}}
+    if(!["1","3","6"].includes(this.recipeFrequencyMonths))this.recipeFrequencyMonths="3";
+    return this.recipeFrequencyMonths;
   }
   fillRecipeCatalog(list,a){
     list.replaceChildren();
@@ -804,16 +816,9 @@ class EetplanningCard extends HTMLElement {
         const meta=this.node("div",undefined,"recipe-row-meta");
         meta.append(this.node("span",r.last_registered?this.fmt(r.last_registered,true):"Nog niet gegeten","recipe-last-eaten"),this.node("span",r.preparation_minutes!=null?r.preparation_minutes+" min":"— min","recipe-time"));
         const extra=this.node("div",undefined,"recipe-row-extra");
-        extra.append(this.node("span","Gegeten · afgelopen","small"));
-        const periods=this.node("div",undefined,"recipe-eaten-periods");
-        for(const months of ["1","3","6"]){
-          const cell=this.node("div",undefined,"recipe-eaten-period");
-          const value=r.eaten_recently?.[months];
-          cell.append(this.node("strong",value==null?"—":String(value)+"×"),this.node("span",months+" mnd","small"));
-          cell.title="Gegeten in de afgelopen "+months+" maand"+(months==="1"?"":"en");
-          periods.append(cell);
-        }
-        extra.append(periods);
+        const months=this.recipeFrequencyPeriod(),value=r.eaten_recently?.[months];
+        extra.append(this.node("strong",value==null?"—":String(value)+"×"),this.node("span","afgelopen "+months+" mnd","small"));
+        extra.title="Gegeten in de afgelopen "+months+" maand"+(months==="1"?"":"en");
         button.append(info,rating,meta,extra);
         const schedule=this.button("",()=>this.openRecipeForSchedule(r.recipe_id),false,"back recipe-plan-icon");schedule.append(this.icon("calendar-plus"));schedule.title="Inplannen";schedule.setAttribute("aria-label","Inplannen: "+r.name);
         row.append(button,schedule);list.append(row);
@@ -1706,9 +1711,10 @@ class EetplanningCard extends HTMLElement {
       .recipe-open{flex-shrink:0;display:flex;align-items:center;justify-content:center;min-width:36px;padding:7px}.recipe-open span:empty{display:none}
       .recipe-results{display:flex;flex-direction:column;gap:12px}.recipe-section{border-top:1px solid var(--divider-color);padding:10px 0}.recipe-section h3{margin:0 0 8px;font-size:15px}.recipe-section ul,.recipe-section ol{margin:0;padding-inline-start:24px}.recipe-section li{padding:4px 0;white-space:pre-wrap;overflow-wrap:anywhere}.recipe-notes{white-space:pre-wrap;overflow-wrap:anywhere}
       .recipe-catalog .recipe-list{display:flex;flex-direction:column;gap:0;min-width:0}.recipe-list-controls{display:flex;flex-direction:column;gap:6px;min-width:0}.recipe-search-row{margin:0}.recipe-search-row input{min-width:0;width:100%}.recipe-search-row select{max-width:42%;min-width:0}.recipe-sort-bar,.recipe-category-bar{display:flex;flex-wrap:wrap;gap:4px;align-items:stretch}.recipe-sort-button,.recipe-category-button{min-height:40px;font-size:12px;padding:5px 8px;display:flex;gap:4px;align-items:center;justify-content:center;flex:0 0 auto}.recipe-sort-button.active,.recipe-category-button.active{background:var(--primary-color);color:var(--text-primary-color,#fff);font-weight:600}.recipe-sort-button ha-icon{--mdc-icon-size:16px;flex-shrink:0}.recipe-sort-button .sort-direction{--mdc-icon-size:13px}.recipe-group-heading{display:flex;align-items:center;justify-content:space-between;background:var(--secondary-background-color);padding:7px 9px;border-radius:6px;margin:9px 0 2px;font-size:13px}.recipe-library-line.recipe-overview-row{border:0;border-bottom:1px solid var(--divider-color);border-radius:0;overflow:visible;gap:3px;align-items:center}.recipe-library-line.recipe-overview-row .recipe-catalog-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 8px;align-items:center;padding:8px 4px;min-height:52px;background:transparent;border:0;border-radius:0;flex:1;min-width:0;text-align:left}.recipe-name-cell{min-width:0;overflow-wrap:anywhere;line-height:1.35}.recipe-rating-cell{text-align:right;white-space:nowrap}.recipe-row-meta{grid-column:1/-1;display:flex;gap:8px;flex-wrap:wrap;color:var(--secondary-text-color);font-size:11px}.recipe-row-extra{display:none}.recipe-plan-icon{align-self:center;flex-shrink:0}.recipe-library-line .rating-summary{margin:0}
+      @container (max-width:849px){.recipe-row-extra{display:flex;align-items:baseline;gap:4px;grid-column:1/-1;color:var(--secondary-text-color)}.recipe-row-extra strong{font-size:12px}}
       @container (min-width:560px){.recipe-library-line.recipe-overview-row .recipe-catalog-row{grid-template-columns:minmax(0,1fr) 100px minmax(100px,160px)}.recipe-row-meta{grid-column:auto;display:flex;flex-direction:column;gap:2px}.recipe-rating-cell{text-align:left}}
-      .recipe-eaten-periods{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;text-align:center}.recipe-eaten-period{display:flex;flex-direction:column;align-items:center;font-variant-numeric:tabular-nums}.recipe-eaten-period strong{font-size:13px}.recipe-eaten-period .small{font-size:10px;white-space:nowrap}
-      @container (min-width:850px){.recipe-library-line.recipe-overview-row .recipe-catalog-row{grid-template-columns:minmax(0,1fr) 120px minmax(120px,170px) minmax(126px,160px)}.recipe-row-extra{display:flex;flex-direction:column;gap:2px}.recipe-sort-bar{flex-wrap:nowrap}}
+      .recipe-frequency-preference{display:flex;align-items:center;gap:5px;margin-left:auto;white-space:nowrap}.recipe-frequency-preference select{font-size:12px;min-height:36px;padding:4px 6px}.recipe-row-extra strong{font-size:14px;font-variant-numeric:tabular-nums}.recipe-row-extra .small{font-size:11px}
+      @container (min-width:850px){.recipe-library-line.recipe-overview-row .recipe-catalog-row{grid-template-columns:minmax(0,1fr) 120px minmax(120px,170px) minmax(90px,130px)}.recipe-row-extra{display:flex;flex-direction:column;gap:2px;text-align:center}.recipe-sort-bar{flex-wrap:nowrap}}
       @container (max-width:400px){.recipe-sort-button{flex:1 1 28%;font-size:11px;min-width:0}.recipe-sort-button ha-icon{--mdc-icon-size:14px}.recipe-category-button{font-size:11px;min-height:36px}.recipe-search-row select{max-width:42%}.recipe-library-line .rating-stars{font-size:12px;letter-spacing:0}}
       .recipe-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}.recipe-stat{border:1px solid var(--divider-color);padding:8px;border-radius:8px;overflow-wrap:anywhere}.recipe-history,.recipe-catalog-row{display:flex;align-items:center;gap:8px;padding:8px;border-bottom:1px solid var(--divider-color)}.recipe-catalog-row{text-align:left;width:100%;height:auto}.recipe-catalog-row .spacer,.recipe-history .spacer{min-width:0;overflow-wrap:anywhere}
       .library-row{display:flex;align-items:center;gap:6px;border:1px solid var(--divider-color);border-radius:8px;padding:8px;min-height:48px;box-sizing:border-box}
