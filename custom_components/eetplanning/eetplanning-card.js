@@ -812,12 +812,12 @@ class EetplanningCard extends HTMLElement {
         const info=this.node("div",undefined,"recipe-name-cell");info.append(this.node("strong",r.name));
         if(!category)info.append(this.node("div",r.category||"","small"));
         const c=count(r);if(c.total){const tag=this.node("div",undefined,"recipe-freezer-tag");tag.append(this.icon("snowflake"),this.node("span",c.available+" vrij"+(c.available!==c.total?" / "+c.total:"")+" porties"));if(c.expiring)tag.classList.add("warn");info.append(tag);}
-        const rating=this.node("div",undefined,"recipe-rating-cell");rating.append(this.ratingSummary(r.rating)||this.node("span","—","small"));
+        const rating=this.node("div",undefined,"recipe-rating-cell");const stars=this.ratingSummary(r.rating);if(stars)rating.append(stars);
         const meta=this.node("div",undefined,"recipe-row-meta");
         meta.append(this.node("span",r.last_registered?this.fmt(r.last_registered,true):"Nog niet gegeten","recipe-last-eaten"),this.node("span",r.preparation_minutes!=null?r.preparation_minutes+" min":"— min","recipe-time"));
         const extra=this.node("div",undefined,"recipe-row-extra");
         const months=this.recipeFrequencyPeriod(),value=r.eaten_recently?.[months];
-        extra.append(this.node("strong",value==null?"—":String(value)+"×"),this.node("span","afgelopen "+months+" mnd","small"));
+        extra.append(this.node("strong",value==null?"—":String(value)+"×"),this.node("span",months+" mnd","small"));
         extra.title="Gegeten in de afgelopen "+months+" maand"+(months==="1"?"":"en");
         button.append(info,rating,meta,extra);
         const schedule=this.button("",()=>this.openRecipeForSchedule(r.recipe_id),false,"back recipe-plan-icon");schedule.append(this.icon("calendar-plus"));schedule.title="Inplannen";schedule.setAttribute("aria-label","Inplannen: "+r.name);
@@ -1714,7 +1714,7 @@ class EetplanningCard extends HTMLElement {
       @container (max-width:849px){.recipe-row-extra{display:flex;align-items:baseline;gap:4px;grid-column:1/-1;color:var(--secondary-text-color)}.recipe-row-extra strong{font-size:12px}}
       @container (min-width:560px){.recipe-library-line.recipe-overview-row .recipe-catalog-row{grid-template-columns:minmax(0,1fr) 100px minmax(100px,160px)}.recipe-row-meta{grid-column:auto;display:flex;flex-direction:column;gap:2px}.recipe-rating-cell{text-align:left}}
       .recipe-frequency-preference{display:flex;align-items:center;gap:5px;margin-left:auto;white-space:nowrap}.recipe-frequency-preference select{font-size:12px;min-height:36px;padding:4px 6px}.recipe-row-extra strong{font-size:14px;font-variant-numeric:tabular-nums}.recipe-row-extra .small{font-size:11px}
-      @container (min-width:850px){.recipe-library-line.recipe-overview-row .recipe-catalog-row{grid-template-columns:minmax(0,1fr) 120px minmax(120px,170px) minmax(90px,130px)}.recipe-row-extra{display:flex;flex-direction:column;gap:2px;text-align:center}.recipe-sort-bar{flex-wrap:nowrap}}
+      @container (min-width:850px){.recipe-library-line.recipe-overview-row .recipe-catalog-row{grid-template-columns:minmax(0,1fr) 120px minmax(120px,170px) 48px}.recipe-row-extra{display:flex;flex-direction:column;gap:0;text-align:center;min-width:0;white-space:nowrap}.recipe-sort-bar{flex-wrap:nowrap}}
       @container (max-width:400px){.recipe-sort-button{flex:1 1 28%;font-size:11px;min-width:0}.recipe-sort-button ha-icon{--mdc-icon-size:14px}.recipe-category-button{font-size:11px;min-height:36px}.recipe-search-row select{max-width:42%}.recipe-library-line .rating-stars{font-size:12px;letter-spacing:0}}
       .recipe-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}.recipe-stat{border:1px solid var(--divider-color);padding:8px;border-radius:8px;overflow-wrap:anywhere}.recipe-history,.recipe-catalog-row{display:flex;align-items:center;gap:8px;padding:8px;border-bottom:1px solid var(--divider-color)}.recipe-catalog-row{text-align:left;width:100%;height:auto}.recipe-catalog-row .spacer,.recipe-history .spacer{min-width:0;overflow-wrap:anywhere}
       .library-row{display:flex;align-items:center;gap:6px;border:1px solid var(--divider-color);border-radius:8px;padding:8px;min-height:48px;box-sizing:border-box}
