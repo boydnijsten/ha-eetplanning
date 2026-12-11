@@ -281,7 +281,51 @@ class EetplanningCard extends HTMLElement {
     const button=this.button("+",()=>{const name=this.mealPick,r=stock[name];if(!r||this.mealUsage.has(name)||recorded.has(name))return;this.mealUsage.set(name,{amount:String(r.step??1),include:r.quantity!=null&&r.quantity>=(r.step??1)});this.mealPick="";this.render();},!select.value,"step");
     add.append(select,button);section.append(add);card.append(section);
   }
-  saveMeal(t) {
+  openMealRegistration(t){
+    if(this.busy||!t.recipe_id||t.done)return;
+    this.resetForm();this.portions=t.planned_freezer_portions||0;
+    this.mealRegistration={date:t.date,recipe_id:t.recipe_id};
+    this.edit=true;this.openPopup("registration");
+  }
+  registrationValid(t){
+    return Boolean(this.mealRegistration&&t?.recipe_id===this.mealRegistration.recipe_id&&t.date===this.mealRegistration.date&&!t.done&&this.edit);
+  }
+  renderMealRegistration(body,a){
+    const t=a.today;
+    const results=this.node("div",undefined,"popup-results meal-registration");
+    if(!this.registrationValid(t)){
+      results.append(this.node("div",t?.done?"Maaltijd geregistreerd.":"De maaltijd is gewijzigd. Sluit en open de registratie opnieuw.","small"));
+      body.append(results);return;
+    }
+    results.append(this.node("div",t.name,"title"));
+    if(!(t.stock_items||[]).length)results.append(this.node("div","Geen gekoppelde voorraadartikelen. Voeg hieronder zelf gebruikte artikelen toe.","small warn"));
+        this.renderMealUsage(results,t,a);
+        if(t.rating==null) {
+          results.append(this.node("div","Beoordeling (optioneel)","small"));
+          const options=this.node("div",undefined,"rating-options");
+          for(let i=1;i<=5;i++) {
+            const selected=i===this.rating;
+            const b=this.button("",()=>{this.rating=selected?null:i;this.render();},false,"rating-option"+(selected?" selected":""));
+            b.setAttribute("aria-label",i+" sterren: "+EETPLANNING_RATING_LABELS[i]);
+            b.setAttribute("aria-pressed",String(selected));
+            b.append(this.node("span","★".repeat(i)+"☆".repeat(5-i),"rating-stars"),
+              this.node("span",EETPLANNING_RATING_LABELS[i],"rating-label"));
+            options.append(b);
+          }
+          results.append(options);
+        }
+        const row=this.node("div",undefined,"row");
+        row.append(this.node("span","Invriezen"),this.node("span",undefined,"spacer"),
+          this.button("−",()=>{this.portions--;this.render();},this.portions===0,"step"),
+          this.node("strong",String(this.portions),"count"),
+          this.button("+",()=>{this.portions++;this.render();},this.portions>=100,"step"));
+        results.append(row);
+        if(this.portions>0){const label=this.node("label",undefined,"stock-edit-field");label.append(this.node("span","Notitie ingevroren porties (optioneel)","small"));const input=this.node("textarea");input.rows=2;input.maxLength=500;input.placeholder="Bijv. zonder rookworst";input.value=this.freezerNote;input.setAttribute("aria-label","Notitie ingevroren porties");input.oninput=ev=>{this.freezerNote=ev.currentTarget.value;};label.append(input);results.append(label);}
+
+
+    body.append(results);
+  }
+  async saveMeal(t) {
     const live=this._state?.attributes||{},current=live.today||{};
     if(current.date!==t.date||current.recipe_id!==t.recipe_id||current.done){this.error="Maaltijd gewijzigd; open opnieuw";this.render();return;}
     const used=new Set((current.stock_items||[]).filter(x=>x.recorded).map(x=>x.name)),stock=live.stock||{},usage=[];
@@ -291,7 +335,8 @@ class EetplanningCard extends HTMLElement {
       if(!r||r.quantity==null||!Number.isFinite(amount)||amount<=0||amount>r.quantity||Math.abs(amount*1000-Math.round(amount*1000))>0.00001){this.error="Controleer voorraadverbruik: "+name;this.render();return;}
       usage.push({name,amount,expected:{quantity:r.quantity,unit:r.unit}});
     }
-    this.call("finish_meal",{date:t.date,recipe_id:t.recipe_id,rating:t.rating==null?this.rating:null,portions:this.portions,freezer_note:this.portions?this.freezerNote.trim()||null:null,stock_usage:usage});
+    const ok=await this.call("finish_meal",{date:t.date,recipe_id:t.recipe_id,rating:t.rating==null?this.rating:null,portions:this.portions,freezer_note:this.portions?this.freezerNote.trim()||null:null,stock_usage:usage});
+    if(ok&&this.popup==="registration")this.closePopup();
   }
   async call(service,payload) {
     if(this.busy) return;
@@ -785,11 +830,12 @@ class EetplanningCard extends HTMLElement {
     this.stopCellarTimer();this.autoCellar=automatic;this.stockLocation=location;
     this.popup=kind==="library"?"stock":kind;this.popupMode=kind==="library"?"manage":mode;this.manageView=kind==="library"?"products":"stock";this.stockQuery="";this.stockCategory="Alle";
     this.stockEditor=null;this.productEditor=null;this.libraryAdd=null;this.deleteConfirm=null;this.popupName="";this.error="";
-    this.freezerSession=new Map();this.render();if(kind!=="freezer"&&kind!=="recipe") this.loadShopping();this.touchCellar();
+    this.freezerSession=new Map();this.render();if(kind!=="freezer"&&kind!=="recipe"&&kind!=="registration") this.loadShopping();this.touchCellar();
   }
   closePopup() {
     if(this.busy) return;
     this.stopCellarTimer();this.autoCellar=false;
+    if(this.popup==="registration"){this.resetForm();this.mealRegistration=null;}
     this.recipeRequest=(this.recipeRequest||0)+1;this.recipeLoading=false;this.recipeEditor=null;
     this.popup=null;this.stockEditor=null;this.productEditor=null;this.libraryAdd=null;this.deleteConfirm=null;this.error="";this.render();
   }
@@ -1100,7 +1146,7 @@ class EetplanningCard extends HTMLElement {
     const focused=active&&dialog.contains(active)?active.getAttribute("aria-label"):null;
     const selection=focused&&active.tagName==="INPUT"&&active.type!=="number"?[active.selectionStart,active.selectionEnd]:null;
     const header=this.node("div",undefined,"popup-header");
-    const title=this.popup==="recipe"?(this.recipeId?"Gerecht":"Gerechten"):this.deleteConfirm?"Verwijderen bevestigen":this.popup==="shopping"?"Boodschappen toevoegen":this.popup==="freezer"?"Vriezer":this.popupMode==="manage"?"Beheren":"Voorraad";
+    const title=this.popup==="registration"?"Maaltijd registreren":this.popup==="recipe"?(this.recipeId?"Gerecht":"Gerechten"):this.deleteConfirm?"Verwijderen bevestigen":this.popup==="shopping"?"Boodschappen toevoegen":this.popup==="freezer"?"Vriezer":this.popupMode==="manage"?"Beheren":"Voorraad";
     const close=this.button("×",()=>this.closePopup(),false,"step");
     close.setAttribute("aria-label","Popup sluiten");
     header.append(this.node("div",title,"title spacer"),this.node("span","v"+EETPLANNING_CARD_VERSION,"card-version"),close);
@@ -1119,7 +1165,9 @@ class EetplanningCard extends HTMLElement {
       take.append(this.icon("basket-outline"));take.title="Pakken";take.setAttribute("aria-label","Pakken");nav.append(take);
       body.append(nav);
     }
-    if(this.popup==="recipe"){
+    if(this.popup==="registration"){
+      this.renderMealRegistration(body,a);
+    } else if(this.popup==="recipe"){
       this.renderRecipePopup(body,a);
     } else if(this.deleteConfirm){
       this.renderDeleteConfirm(body);
@@ -1207,7 +1255,12 @@ class EetplanningCard extends HTMLElement {
     }
     const footer=this.node("div",undefined,"popup-footer");
     const stack=this.undoStacks[this.popup];
-    if(this.popup==="recipe"&&this.recipeEditor){
+    if(this.popup==="registration"){
+      const row=this.node("div",undefined,"undo-footer");
+      if(this.registrationValid(a.today)){row.append(this.button("Annuleren",()=>this.closePopup(),this.busy,"back"),this.button("Opslaan",()=>this.saveMeal(a.today),this.busy,"primary"));}
+      else row.append(this.button("Gereed",()=>this.closePopup(),this.busy,"primary"));
+      footer.append(row);
+    } else if(this.popup==="recipe"&&this.recipeEditor){
       const row=this.node("div",undefined,"undo-footer");row.append(this.button("Annuleren",()=>{this.recipeEditor=null;this.error="";this.render();},false,"back"),this.button("Opslaan",()=>this.saveRecipeEdit(),false,"primary"));footer.append(row);
     } else if(this.popup==="recipe"&&this.recipeId&&this.recipeFromCatalog){
       const row=this.node("div",undefined,"undo-footer");row.append(this.button("← Gerechten",()=>{this.recipeId=null;this.recipeRequest++;this.recipeLoading=false;this.render();},false,"back"),this.button("Gereed",()=>this.closePopup(),false,"primary"));footer.append(row);
@@ -1259,7 +1312,7 @@ class EetplanningCard extends HTMLElement {
       this.shadowRoot.querySelector("ha-card")?.replaceWith(card);
     } else {
       dialog=this.node("dialog",undefined,"eet-popup");
-      dialog.setAttribute("aria-label",this.popup==="recipe"?"Gerechten":this.popup==="shopping"?"Boodschappen toevoegen":this.popup==="freezer"?"Vriezer":"Voorraad");
+      dialog.setAttribute("aria-label",this.popup==="registration"?"Maaltijd registreren":this.popup==="recipe"?"Gerechten":this.popup==="shopping"?"Boodschappen toevoegen":this.popup==="freezer"?"Vriezer":"Voorraad");
       dialog.addEventListener("cancel",e=>{e.preventDefault();this.closePopup();});
       for(const event of ["pointerdown","keydown","input","scroll"])dialog.addEventListener(event,()=>this.touchCellar(),true);
       this.shadowRoot.replaceChildren(css,card,dialog);
@@ -1447,7 +1500,8 @@ class EetplanningCard extends HTMLElement {
       .recipe-catalog{display:flex;flex-direction:column;gap:8px}.recipe-filters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}.recipe-filters input{grid-column:1/-1;width:100%}.recipe-filters select{min-width:0;width:100%}.recipe-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:6px;min-width:0}.recipe-list-count{grid-column:1/-1}.recipe-catalog{container-type:inline-size;min-width:0}.recipe-filters input,.recipe-filters select{box-sizing:border-box;min-width:0}.recipe-library-line{min-width:0}.recipe-library-line .rating-summary{flex-shrink:0;max-width:100%;margin:0}.recipe-library-line .rating-summary .small{display:none}.recipe-library-line .rating-stars{font-size:14px;letter-spacing:0}.recipe-library-line .recipe-catalog-row>.spacer{flex:1 1 130px}.recipe-library-line .recipe-catalog-row{flex-wrap:wrap;justify-content:space-between}.recipe-library-line .recipe-catalog-row>ha-icon{display:none}
       @container (min-width:686px){.recipe-filters{grid-template-columns:minmax(0,2fr) minmax(0,1fr) minmax(0,1fr)}.recipe-filters input{grid-column:auto}.recipe-library-line{border:1px solid var(--divider-color);border-radius:8px;overflow:hidden}.recipe-library-line .recipe-catalog-row{border-bottom:0}.recipe-library-line .recipe-plan-icon{border-radius:0 7px 7px 0}}
       @container (max-width:260px){.recipe-filters{grid-template-columns:minmax(0,1fr)}.recipe-library-line .recipe-catalog-row{padding:5px}.recipe-library-line .rating-stars{font-size:12px}}.recipe-library-line{display:flex;align-items:stretch;gap:4px}.recipe-library-line .recipe-catalog-row{flex:1;min-width:0}.recipe-plan-icon{width:44px;min-width:44px;padding:4px}.recipe-schedule{display:flex;flex-direction:column;gap:6px}.recipe-schedule input{width:100%}.recipe-schedule-notice{color:var(--success-color,#278846);font-weight:600}
-      .recipe-stock-link{grid-column:1/-1;width:100%;min-width:0}.recipe-edit-row{border:1px solid var(--divider-color);border-radius:8px;padding:8px}.recipe-quantity-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}.recipe-quantity-fields input{min-width:0;width:100%;box-sizing:border-box}.recipe-quantity-fields label{grid-column:1/-1}.recipe-quantity-fields input[type=checkbox]{width:auto}.recipe-servings .step{flex-shrink:0}
+      .recipe-stock-link{grid-column:1/-1;width:100%;min-width:0}.meal-registration{display:flex;flex-direction:column;gap:8px}.meal-registration .meal-stock-section{margin:0}.meal-registration .stock-edit-field textarea{width:100%;box-sizing:border-box}
+      .recipe-edit-row{border:1px solid var(--divider-color);border-radius:8px;padding:8px}.recipe-quantity-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}.recipe-quantity-fields input{min-width:0;width:100%;box-sizing:border-box}.recipe-quantity-fields label{grid-column:1/-1}.recipe-quantity-fields input[type=checkbox]{width:auto}.recipe-servings .step{flex-shrink:0}
       .recipe-open{flex-shrink:0;display:flex;align-items:center;justify-content:center;min-width:36px;padding:7px}.recipe-open span:empty{display:none}
       .recipe-results{display:flex;flex-direction:column;gap:12px}.recipe-section{border-top:1px solid var(--divider-color);padding:10px 0}.recipe-section h3{margin:0 0 8px;font-size:15px}.recipe-section ul,.recipe-section ol{margin:0;padding-inline-start:24px}.recipe-section li{padding:4px 0;white-space:pre-wrap;overflow-wrap:anywhere}.recipe-notes{white-space:pre-wrap;overflow-wrap:anywhere}
       .recipe-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}.recipe-stat{border:1px solid var(--divider-color);padding:8px;border-radius:8px;overflow-wrap:anywhere}.recipe-history,.recipe-catalog-row{display:flex;align-items:center;gap:8px;padding:8px;border-bottom:1px solid var(--divider-color)}.recipe-catalog-row{text-align:left;width:100%;height:auto}.recipe-catalog-row .spacer,.recipe-history .spacer{min-width:0;overflow-wrap:anywhere}
@@ -1592,31 +1646,6 @@ class EetplanningCard extends HTMLElement {
         const rating=this.ratingSummary(t.rating); if(rating) card.append(rating);
         card.append(this.node("div","✓ Maaltijd geregistreerd","line"),
           this.node("div","Morgen · "+(a.tomorrow?.name||"Niet gepland"),"small"));
-      } else if(canRegister && this.edit) {
-        card.append(this.button("← Terug",()=>{this.resetForm();this.error="";this.render();},false,"back"));
-        this.renderMealUsage(card,t,a);
-        if(t.rating==null) {
-          card.append(this.node("div","Beoordeling (optioneel)","small"));
-          const options=this.node("div",undefined,"rating-options");
-          for(let i=1;i<=5;i++) {
-            const selected=i===this.rating;
-            const b=this.button("",()=>{this.rating=selected?null:i;this.render();},false,"rating-option"+(selected?" selected":""));
-            b.setAttribute("aria-label",i+" sterren: "+EETPLANNING_RATING_LABELS[i]);
-            b.setAttribute("aria-pressed",String(selected));
-            b.append(this.node("span","★".repeat(i)+"☆".repeat(5-i),"rating-stars"),
-              this.node("span",EETPLANNING_RATING_LABELS[i],"rating-label"));
-            options.append(b);
-          }
-          card.append(options);
-        }
-        const row=this.node("div",undefined,"row");
-        row.append(this.node("span","Invriezen"),this.node("span",undefined,"spacer"),
-          this.button("−",()=>{this.portions--;this.render();},this.portions===0,"step"),
-          this.node("strong",String(this.portions),"count"),
-          this.button("+",()=>{this.portions++;this.render();},this.portions>=100,"step"));
-        card.append(row);
-        if(this.portions>0){const label=this.node("label",undefined,"stock-edit-field");label.append(this.node("span","Notitie ingevroren porties (optioneel)","small"));const input=this.node("textarea");input.rows=2;input.maxLength=500;input.placeholder="Bijv. zonder rookworst";input.value=this.freezerNote;input.setAttribute("aria-label","Notitie ingevroren porties");input.oninput=ev=>{this.freezerNote=ev.currentTarget.value;};label.append(input);card.append(label);}
-        card.append(this.button("Opslaan",()=>this.saveMeal(t),false,"primary full"));
       } else if(canRegister) {
         for(const task of t.prep||[]) {
           const b=this.button("",()=>this.call("set_prep_task",{date:t.date,recipe_id:t.recipe_id,kind:task.kind,item:task.item,done:!task.done}),false,"check-item"+(task.done?" checked":""));
@@ -1630,7 +1659,7 @@ class EetplanningCard extends HTMLElement {
         }
         const rating=this.ratingSummary(t.rating); if(rating) card.append(rating);
         const link=this.link(t.recipe_url); if(link) card.append(link);
-        card.append(this.button("Maaltijd registreren",()=>{this.portions=t.planned_freezer_portions||0;this.edit=true;this.render();},false,a.after_dinner?"primary full":"full"));
+        card.append(this.button("Maaltijd registreren",()=>this.openMealRegistration(t),false,a.after_dinner?"primary full":"full"));
       } else if(t.name) {
         card.append(this.node("div","Morgen · "+(a.tomorrow?.name||"Niet gepland"),"small"));
       }
