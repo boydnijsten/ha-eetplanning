@@ -273,6 +273,13 @@ class EetplanningCard extends HTMLElement {
     this.mealUsage.set(name,{amount:String(amount),include:true});
     this.mealAlternatives=null;this.render();
   }
+  mealPortionText(record,raw){
+    const size=Number(record?.portion_size),amount=Number(raw);
+    if(!(size>0)||String(raw).trim()===""||!Number.isFinite(amount)||amount<0)return "";
+    const portions=amount/size;
+    const approx=Math.abs(portions-Math.round(portions*1000)/1000)>1e-9?"≈ ":"";
+    return approx+stockFmt(portions)+" "+(portions===1?"portie":"porties")+" · "+stockFmt(size)+" "+record.unit+" per portie";
+  }
   renderMealUsage(card,t,a) {
     const stock=a.stock||{}, recorded=new Map((t.stock_items||[]).filter(x=>x.recorded).map(x=>[x.name,x]));
     if(this.mealUsage===null){
@@ -294,26 +301,46 @@ class EetplanningCard extends HTMLElement {
       label.append(this.node("strong",name),this.node("div",r?("Voorraad: "+(r.quantity==null?"onbekend":stockFmt(r.quantity)+" "+r.unit)):"Artikel niet beschikbaar","small"));
       const input=this.node("input");input.type="number";input.min="0.001";input.step="0.001";input.inputMode="decimal";input.value=entry.amount;input.disabled=this.busy;
       input.setAttribute("aria-label","Verbruik "+name);
-      input.oninput=ev=>{entry.amount=ev.currentTarget.value;};
+      input.oninput=ev=>{
+        entry.amount=ev.currentTarget.value;
+        const wrap=ev.currentTarget.closest(".meal-stock-entry");
+        const amount=Number(entry.amount);
+        const info=wrap?.querySelector(".meal-portion-equivalent");
+        if(info)info.textContent=this.mealPortionText(r,entry.amount);
+        const minus=wrap?.querySelector(".meal-amount-minus"),plus=wrap?.querySelector(".meal-amount-plus");
+        if(minus)minus.disabled=this.busy||!(amount>0);
+        if(plus)plus.disabled=this.busy||r?.quantity==null||amount>=r.quantity;
+      };
       const check=this.node("input");check.type="checkbox";check.checked=entry.include;check.disabled=this.busy;check.setAttribute("aria-label","Afboeken "+name);check.onchange=ev=>{entry.include=ev.currentTarget.checked;};
       const remove=this.button("×",()=>{this.mealUsage.delete(name);this.render();},false,"step");remove.setAttribute("aria-label","Verwijder "+name);
       top.append(check,label,remove);line.append(top);
       const controls=this.node("div",undefined,"row meal-amount-controls");
-      const step=Number(r?.step)||1,limit=r?.quantity;
+      const stockStep=Number(r?.step)||1,portionSize=Number(r?.portion_size)||0,limit=r?.quantity;
+      const portionMode=portionSize>0&&entry.portionMode!==false;
+      const step=portionMode?portionSize:stockStep;
       const adjust=delta=>{
         if(this.busy)return;
         const current=Number(entry.amount)||0;
         const next=Math.max(0,Math.min(limit==null?1000000:limit,Math.round((current+delta)*1000)/1000));
         entry.amount=String(next);entry.include=next>0&&limit!=null&&next<=limit;this.render();
       };
-      const minus=this.button("−",()=>adjust(-step),this.busy||!(Number(entry.amount)>0),"step");
+      const minus=this.button("−",()=>adjust(-step),this.busy||!(Number(entry.amount)>0),"step meal-amount-minus");
       minus.setAttribute("aria-label","Verminder "+name+" met "+stockFmt(step));
-      const plus=this.button("+",()=>adjust(step),this.busy||limit==null||Number(entry.amount)>=limit,"step");
+      const plus=this.button("+",()=>adjust(step),this.busy||limit==null||Number(entry.amount)>=limit,"step meal-amount-plus");
       plus.setAttribute("aria-label","Verhoog "+name+" met "+stockFmt(step));
       controls.append(minus,input,plus,this.node("span",r?.unit||"","small"));
       const alternatives=this.mealAlternativeNames(name,stock,recorded);
       const alt=this.button("Alternatieven",()=>{this.mealAlternatives=this.mealAlternatives===name?null:name;this.render();},this.busy,"back meal-alt-toggle");
       alt.setAttribute("aria-expanded",String(this.mealAlternatives===name));controls.append(alt);line.append(controls);
+      if(portionSize>0){
+        const portionRow=this.node("div",undefined,"meal-portion-row");
+        portionRow.append(this.node("span",this.mealPortionText(r,entry.amount),"small meal-portion-equivalent"));
+        if(portionSize!==stockStep){
+          const toggle=this.button(portionMode?"± 1 portie":"± "+stockFmt(stockStep)+" "+r.unit,()=>{entry.portionMode=!portionMode;this.render();},this.busy,"back meal-portion-mode");
+          toggle.setAttribute("aria-label","Wissel stapgrootte voor "+name);toggle.setAttribute("aria-pressed",String(portionMode));portionRow.append(toggle);
+        }
+        line.append(portionRow);
+      }
       if(this.mealAlternatives===name){
         const choices=this.node("div",undefined,"meal-alt-choices");
         if(alternatives.length)choices.append(this.node("div","Suggesties uit dezelfde productgroep of categorie","small"));
@@ -1556,6 +1583,7 @@ class EetplanningCard extends HTMLElement {
       .meal-stock-line{display:flex;align-items:center;gap:6px;border-bottom:1px solid var(--divider-color);padding:6px 0;min-width:0}
       .meal-stock-line .spacer{min-width:0;overflow-wrap:anywhere}.meal-stock-line input[type=number]{width:72px;min-width:48px;box-sizing:border-box}.meal-stock-line input[type=checkbox]{width:18px;height:18px;flex-shrink:0}.meal-stock-line .step{flex-shrink:0}
       .meal-stock-section select{min-width:0;max-width:100%}
+      .meal-portion-row{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;margin:2px 0 6px}.meal-portion-mode{min-height:30px;font-size:12px;padding:4px 8px;white-space:nowrap}.meal-portion-equivalent{flex:1;min-width:0}
       .meal-stock-entry{border-bottom:1px solid var(--divider-color);padding:4px 0;min-width:0}.meal-stock-top{margin:0}.meal-stock-top .spacer{overflow-wrap:anywhere;min-width:0}.meal-stock-top input[type=checkbox]{width:18px;height:18px;flex-shrink:0}.meal-amount-controls{flex-wrap:wrap;margin:4px 0}.meal-amount-controls input[type=number]{width:68px;min-width:48px;box-sizing:border-box}.meal-alt-toggle{margin-left:auto}.meal-alt-choices{display:flex;flex-direction:column;gap:4px;padding:6px;border:1px solid var(--divider-color);border-radius:8px}.meal-alt-choices select{width:100%}.meal-alt-choices .row{margin:0;flex-wrap:wrap}
       .danger{color:var(--error-color,#db4437);border:1px solid var(--error-color,#db4437);background:var(--card-background-color)}
       .delete-confirm{display:flex;flex-direction:column;gap:12px;padding:12px}
