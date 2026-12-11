@@ -354,6 +354,19 @@ class ModelTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             model.change(data, "upsert_recipe", {"recipe_id": "demo", "preparation_minutes": 0}, self.today)
 
+    def test_recent_recipe_frequency_rolling_calendar_months(self):
+        data = model.change(self.data, "upsert_recipe", {"recipe_id": "unused", "name": "Unused"}, self.today)
+        dates = ["2025-07-30", "2025-07-31", "2025-10-30", "2025-10-31",
+                 "2025-12-30", "2025-12-31", "2026-01-31", "2026-02-01"]
+        data["history"] = {when: {"recipe_id": "demo", "rating": None} for when in dates}
+        catalog = {row["recipe_id"]: row for row in model.snapshot(data, self.today)["recipe_catalog"]}
+        self.assertEqual(catalog["demo"]["eaten_recently"], {"1": 2, "3": 4, "6": 6})
+        self.assertEqual(catalog["demo"]["last_registered"], self.today)
+        self.assertEqual(catalog["unused"]["eaten_recently"], {"1": 0, "3": 0, "6": 0})
+        self.assertEqual(model.months_ago(model.date(2026, 3, 31), 1), model.date(2026, 2, 28))
+        self.assertEqual(model.months_ago(model.date(2024, 3, 31), 1), model.date(2024, 2, 29))
+        self.assertEqual(model.snapshot(data, "2026-02-01")["recipe_catalog"][0]["eaten_recently"], {"1": 2, "3": 4, "6": 6})
+
     def test_calendar_months(self):
         self.assertEqual(model.quality_date(self.today), "2026-04-30")
 

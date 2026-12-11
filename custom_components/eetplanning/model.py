@@ -1182,6 +1182,12 @@ def recipe_details(data, recipe_id):
     }
 
 
+def months_ago(value, months):
+    """Shift by calendar months, clamping to the target month's last day."""
+    year, month = divmod(value.year * 12 + value.month - 1 - months, 12)
+    return date(year, month + 1, min(value.day, monthrange(year, month + 1)[1]))
+
+
 def snapshot(data, today, after_dinner=False):
     d = date.fromisoformat(today)
     monday = d - timedelta(days=d.weekday())
@@ -1230,11 +1236,16 @@ def snapshot(data, today, after_dinner=False):
         record["product_ids"] = [key for key, product in products.items() if product.get("stock_name") == name]
     favorites = list(dict.fromkeys([*stock, *[x for x in preferences.get("shopping_favorites", []) if isinstance(x, str)]]))
     history_stats = {}
+    periods = {str(n): months_ago(d, n).isoformat() for n in (1, 3, 6)}
+    empty_counts = {"1": 0, "3": 0, "6": 0}
     for when, entry in data.get("history", {}).items():
         rid = entry.get("recipe_id")
-        if rid:
-            stats = history_stats.setdefault(rid, {"last_registered": None, "times_registered": 0})
+        if rid and when <= today:
+            stats = history_stats.setdefault(rid, {"last_registered": None, "times_registered": 0, "eaten_recently": dict(empty_counts)})
             stats["times_registered"] += 1
+            for months, cutoff in periods.items():
+                if when >= cutoff:
+                    stats["eaten_recently"][months] += 1
             if stats["last_registered"] is None or when > stats["last_registered"]:
                 stats["last_registered"] = when
     freezer_stats = {}
@@ -1244,7 +1255,7 @@ def snapshot(data, today, after_dinner=False):
         stats["freezer_available"] += b["available_portions"]
     catalog = [{"recipe_id": key, "name": r["name"], "category": r.get("category"), "rating": r.get("rating"),
                 "preparation_minutes": r.get("preparation_minutes"), "base_servings": r.get("base_servings"),
-                **history_stats.get(key, {"last_registered": None, "times_registered": 0}),
+                **history_stats.get(key, {"last_registered": None, "times_registered": 0, "eaten_recently": dict(empty_counts)}),
                 **freezer_stats.get(key, {"freezer_portions": 0, "freezer_available": 0})}
                for key, r in data["recipes"].items()]
     return {"stock": stock, "products": products, "shopping_favorites": favorites,
