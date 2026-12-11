@@ -1,4 +1,4 @@
-const EETPLANNING_CARD_VERSION = "0.3.6";
+const EETPLANNING_CARD_VERSION = "0.3.7";
 const RECIPE_RATING_FILTERS=[["","Alle beoordelingen"],["5","5 sterren"],["4","4+ sterren"],["3","3+ sterren"],["2","2+ sterren"],["1","1+ sterren"],["unrated","Nog niet beoordeeld"]];
 function recipeRatingMatches(rating,filter){
   if(!filter)return true;
@@ -92,6 +92,85 @@ function categoryOrder(name) {
   }
   return 1050; // Custom categories after recognized household groups, before Other.
 }
+function cellarSeconds(value,fallback,max){
+  return typeof value==="number"&&Number.isInteger(value)&&value>=0&&value<=max?value:fallback;
+}
+function effectiveCellarSettings(config={},preferences={}){
+  const entity=config?.cellar_door_entity??preferences?.entity_id??"";
+  const userId=config?.cellar_user_id??preferences?.user_id??"";
+  const userName=config?.cellar_user_name??preferences?.user_name??"";
+  const enabled=(config?.cellar_enabled??preferences?.enabled??Boolean(entity&&(userId||userName)))===true;
+  return {enabled,entity,userId,userName,
+    minOpen:cellarSeconds(config?.cellar_min_open_seconds??preferences?.min_open_seconds,3,300),
+    timeout:cellarSeconds(config?.cellar_timeout_seconds??preferences?.timeout_seconds,60,3600)};
+}
+class EetplanningCardEditor extends HTMLElement {
+  constructor(){super();this.attachShadow({mode:"open"});}
+  setConfig(config){this._config={...config};this.render();}
+  set hass(hass){
+    const first=!this._hass;
+    this._hass=hass;
+    if(first)this.render();
+  }
+  emit(changes){
+    this._config={...this._config,...changes};
+    this.dispatchEvent(new CustomEvent("config-changed",{detail:{config:{...this._config}},bubbles:true,composed:true}));
+    this.render();
+  }
+  render(){
+    if(!this._config)return;
+    const root=this.shadowRoot,c=this._config,h=this._hass,recipeOnly=c.type==="custom:eetplanning-recipes-card";
+    const prefs=h?.states[c.entity||"sensor.eetplanning_vandaag"]?.attributes?.cellar_popup;
+    const state=effectiveCellarSettings(c,prefs);
+    const node=(tag,text)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;return n;};
+    const css=node("style");css.textContent=`
+      :host{display:block;color:var(--primary-text-color);font:inherit}
+      .form{display:flex;flex-direction:column;gap:12px;padding:8px 0}
+      label{display:flex;flex-direction:column;gap:4px;font-size:13px;font-weight:500;min-width:0}
+      input,select,button{box-sizing:border-box;font:inherit;color:var(--primary-text-color);border:1px solid var(--divider-color);border-radius:8px;padding:10px;background:var(--secondary-background-color);min-height:40px;width:100%}
+      input[type=checkbox]{width:20px;min-height:20px;flex-shrink:0;margin:0}
+      .toggle{display:flex;flex-direction:row;align-items:center;gap:10px}
+      .heading{font-size:16px;font-weight:600;margin-top:8px}.hint{font-size:12px;color:var(--secondary-text-color);line-height:1.45}
+      .warn{color:var(--warning-color,#e4a126)}.pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+      button{cursor:pointer;font-weight:600;background:color-mix(in srgb,var(--primary-color) 12%,var(--card-background-color))}
+      button:disabled{opacity:.5;cursor:default}
+    `;
+    const form=node("div");form.className="form";
+    const hint=(text,warning=false)=>{const n=node("div",text);n.className="hint"+(warning?" warn":"");return n;};
+    const field=(label,value,commit,options={})=>{
+      const wrap=node("label",label),input=node("input");input.type=options.type||"text";input.value=value??"";
+      if(options.placeholder)input.placeholder=options.placeholder;
+      if(options.list)input.setAttribute("list",options.list);
+      if(options.type==="number"){input.min="0";input.max=String(options.max);input.step="1";}
+      input.onchange=()=>{if(options.type==="number"){const number=Number(input.value);if(input.value===""||!Number.isInteger(number)||number<0||number>options.max){input.value=value;return;}commit(number);}else commit(input.value.trim());};
+      wrap.append(input);return wrap;
+    };
+    form.append(field("Eetplanning-entiteit",c.entity||"sensor.eetplanning_vandaag",v=>this.emit({entity:v||"sensor.eetplanning_vandaag"})));
+    if(!recipeOnly){
+      form.append(field("Boodschappenlijst",c.shopping_entity||"todo.eetplanning_boodschappen",v=>this.emit({shopping_entity:v||"todo.eetplanning_boodschappen"})));
+      const head=node("div","Kelderdeurtrigger");head.className="heading";form.append(head);
+      const toggle=node("label");toggle.className="toggle";const check=node("input");check.type="checkbox";check.checked=state.enabled;
+      check.onchange=()=>this.emit({cellar_enabled:check.checked});toggle.append(check,node("span","Automatisch keldervoorraad openen"));form.append(toggle);
+      if(state.enabled){
+        const list=node("datalist");list.id="eetplanning-door-entities";
+        for(const [id,s] of Object.entries(h?.states||{}).filter(([id])=>id.startsWith("binary_sensor.")).sort(([a],[b])=>a.localeCompare(b))){const opt=node("option");opt.value=id;opt.label=s.attributes?.friendly_name||id;list.append(opt);}
+        form.append(list,field("Deursensor (entiteit)",state.entity,v=>this.emit({cellar_door_entity:v}),{list:list.id,placeholder:"binary_sensor.kelderdeur"}));
+        form.append(field("HA-gebruikersnaam (exact)",state.userName,v=>this.emit({cellar_user_name:v,cellar_user_id:""}),{placeholder:"Gebruikersnaam Wall Display"}));
+        const use=node("button",h?.user?.name?"Gebruik huidig account: "+h.user.name:"Gebruik huidig account");use.type="button";use.disabled=!h?.user?.id;
+        use.onclick=()=>this.emit({cellar_user_id:h.user.id,cellar_user_name:h.user.name||""});form.append(use);
+        if(state.userId)form.append(hint("Vastgelegd op gebruikers-ID"+(state.userName?" ("+state.userName+")":"")+"."));
+        form.append(hint("Gebruik een apart HA-account voor het Wall Display; anders kunnen andere apparaten met datzelfde account ook reageren."));
+        const pair=node("div");pair.className="pair";
+        pair.append(field("Minimaal open (sec.)",state.minOpen,v=>this.emit({cellar_min_open_seconds:v}),{type:"number",max:300}),
+          field("Automatisch sluiten (sec.)",state.timeout,v=>this.emit({cellar_timeout_seconds:v}),{type:"number",max:3600}));
+        form.append(pair,hint("0 seconden sluiten = popup blijft open. De trigger reageert bij het sluiten van de deur, uitsluitend zolang de kaart zichtbaar en geladen is."));
+        if(!state.entity||!(state.userId||state.userName))form.append(hint("Nog niet actief: kies een deursensor én een gebruikersaccount.",true));
+        else if(h&&!h.states[state.entity])form.append(hint("De gekozen deursensor is niet gevonden.",true));
+      }
+    }
+    root.replaceChildren(css,form);
+  }
+}
 class EetplanningCard extends HTMLElement {
   constructor() {
     super();
@@ -118,6 +197,7 @@ class EetplanningCard extends HTMLElement {
   disconnectedCallback(){this.stopCellarTimer();this.cellarObservation=null;}
   resetForm() { this.rating=null; this.portions=0; this.freezerNote=""; this.edit=false; this.details=false; this.mealUsage=null; this.mealPick=""; this.mealAlternatives=null; }
   static getStubConfig() { return {entity:"sensor.eetplanning_vandaag",shopping_entity:"todo.eetplanning_boodschappen"}; }
+  static getConfigElement(){return document.createElement("eetplanning-card-editor");}
   setConfig(config) {
     this.config={...EetplanningCard.getStubConfig(),...config};
     this.cellarObservation=null;this.stopCellarTimer();this.autoCellar=false;
@@ -691,14 +771,13 @@ class EetplanningCard extends HTMLElement {
   touchCellar(){
     if(!this.autoCellar)return;
     this.stopCellarTimer();
-    this.cellarTimer=setTimeout(()=>{if(!this.autoCellar)return;if(this.busy){this.touchCellar();return;}this.closePopup();},60000);
+    const seconds=this.cellarSettings().timeout;
+    if(seconds>0)this.cellarTimer=setTimeout(()=>{if(!this.autoCellar)return;if(this.busy){this.touchCellar();return;}this.closePopup();},seconds*1000);
   }
+  cellarSettings(){return effectiveCellarSettings(this.config,this._state?.attributes?.cellar_popup);}
   observeCellar(hass){
-    const settings=this._state?.attributes?.cellar_popup||{};
-    const entity=this.config?.cellar_door_entity??settings.entity_id;
-    const userId=this.config?.cellar_user_id??settings.user_id;
-    const userName=this.config?.cellar_user_name??settings.user_name;
-    const allowed=Boolean(entity&&(userId?hass.user?.id===userId:userName&&hass.user?.name===userName));
+    const {enabled,entity,userId,userName,minOpen}=this.cellarSettings();
+    const allowed=Boolean(enabled&&entity&&(userId?hass.user?.id===userId:userName&&hass.user?.name===userName));
     if(!allowed||!this.isConnected||document.visibilityState==="hidden"){this.cellarObservation=null;return;}
     const state=hass.states[entity];
     if(!state||!["on","off"].includes(state.state)){this.cellarObservation=null;return;}
@@ -706,7 +785,7 @@ class EetplanningCard extends HTMLElement {
     const changed=Date.parse(state.last_changed);
     this.cellarObservation={entity,state:state.state,changed};
     if(!previous||previous.entity!==entity||previous.state!=="on"||state.state!=="off")return;
-    if(!Number.isFinite(changed)||!Number.isFinite(previous.changed)||changed-previous.changed<3000||Date.now()-changed>10000||changed>Date.now()+1000)return;
+    if(!Number.isFinite(changed)||!Number.isFinite(previous.changed)||changed-previous.changed<minOpen*1000||Date.now()-changed>10000||changed>Date.now()+1000)return;
     if(this.popup||this.busy||this.edit||this.swapSelection||!this._state?.attributes?.today)return;
     this.openPopup("stock","all","Kelder",true);
   }
@@ -1900,6 +1979,7 @@ class EetplanningRecipesCard extends EetplanningCard {
   getCardSize(){return 5;}
   getGridOptions(){return {columns:"full",rows:"auto"};}
 }
+if(!customElements.get("eetplanning-card-editor")) customElements.define("eetplanning-card-editor",EetplanningCardEditor);
 if(!customElements.get("eetplanning-card")) customElements.define("eetplanning-card",EetplanningCard);
 if(!customElements.get("eetplanning-recipes-card")) customElements.define("eetplanning-recipes-card",EetplanningRecipesCard);
 window.customCards=window.customCards||[];
