@@ -38,7 +38,9 @@ python -m unittest discover -s tests
 node --check custom_components/eetplanning/eetplanning-card.js
 ```
 
-`tests/ha/` needs Home Assistant Core installed and is not run in CI yet: `python -m unittest discover -s tests/ha`.
+`tests/ha/` needs Home Assistant Core (Python 3.14 for HA 2026.12): `pip install -r requirements-test-ha.txt`, then `python -m unittest discover -s tests/ha`. CI runs it in the `ha` job.
+
+When calling actions yourself, use `describe_actions` for payload schemas and `dry_run: true` (with `return_response`) to check a change without saving it.
 
 ## Releases
 
