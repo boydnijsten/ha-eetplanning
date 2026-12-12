@@ -9,5 +9,19 @@
     "abort": {
       "already_configured": "Eetplanning is already configured."
     }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Settings",
+        "description": "Central settings for Eetplanning.",
+        "data": {
+          "shopping_entity": "Shopping list"
+        },
+        "data_description": {
+          "shopping_entity": "To-do list that receives automatic minimum-stock replenishment. Cards without their own list use it too."
+        }
+      }
+    }
   }
 }

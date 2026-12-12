@@ -10,13 +10,17 @@ Er zijn nog geen actieve gebruikers. Een release (ook v0.5.0) komt er alleen als
 
 ### 1. [ ] Boodschappenlijst niet meer vastzetten in de backend
 
+*Stand 12 dec: code klaar (optiescherm, `Database.shopping_entity`, kaarten vallen terug op de centrale lijst, nieuw aanvullogboek bij wisselen van lijst, modeltests). Nog te doen: een test in `tests/ha/` en een controle in de echte Home Assistant.*
+
 **Probleem.** `storage.py` gebruikt vast `SHOPPING_ENTITY = "todo.eetplanning_boodschappen"` voor het automatisch aanvullen bij minimumvoorraad. De README (installatiestap 4) en de kaarteditor (`shopping_entity`) laten de gebruiker een andere lijst kiezen. Wie dat doet, krijgt aanvullingen op de verkeerde lijst of de fout "Boodschappenlijst niet beschikbaar".
 
 **Oplossing.** Voeg een options flow toe (`config_flow.py`) met een entity-selector voor domein `todo`, standaard `todo.eetplanning_boodschappen`. `Database` leest de waarde uit `entry.options` en herlaadt bij wijziging. Bestaande installaties zonder optie houden het huidige gedrag. Laat `view()` de gekozen entiteit meegeven, zodat de kaart hem als standaard kan gebruiken. Bij een wissel van lijst verhuist het `replenishment_ledger` niet: bestaande automatische items op de oude lijst blijven ongemoeid. Documenteer dat.
 
 **Klaar als:** de lijst instelbaar is via Instellingen → Integraties → Eetplanning → Configureren, de README dit beschrijft, en er een test in `tests/ha/` is voor een afwijkende lijst.
 
-### 2. [ ] Sensorattributen buiten de recorder houden
+### 2. [x] Sensorattributen buiten de recorder houden
+
+*Stand 12 dec: code klaar. `MealSensor` sluit alle attributen behalve de standaardvelden uit met `MATCH_ALL` (nagekeken in de recorder-code van HA 2026.12.2), en `view()` wordt één keer per statusupdate berekend. Nog niet gecontroleerd in de echte Home Assistant.*
 
 **Probleem.** `sensor.eetplanning_vandaag` zet de hele `view()` in de attributen: receptencatalogus, voorraad, producten, weekplanning. In een gevuld huishouden is dat ruim meer dan de 16 KB die de recorder per toestand opslaat. Home Assistant logt dan een waarschuwing, en bij elke wijziging en elk kwartier wordt een grote toestand naar de database geschreven. Daarnaast roept de sensor `view()` meerdere keren per update aan.
 
@@ -89,7 +93,7 @@ Bouw dit pas na taak 2. Taak 2 lost het opslagprobleem op, deze taak de hoeveelh
 
 1. **Een revisienummer.** `Database` houdt een `revision` bij die bij elke opgeslagen wijziging met 1 omhooggaat. Dat geldt ook voor wijzigingen aan de boodschappen-ledger en de supermarktacties. Het nummer hoeft niet bewaard te worden: na een herstart begint het opnieuw, met een willekeurig start-ID erbij, zodat kaarten een herstart ook als wijziging zien.
 2. **Leesactie `get_view`** (`SupportsResponse.ONLY`) die de volledige `view()` teruggeeft, met `revision`.
-3. **De sensor houdt alleen het kleine deel vast:** `today`, `tomorrow`, `rolling_week` (zonder ingrediëntenlijsten), `expiring`, `replenishment_error`, `automatic_shopping`, `cellar_popup` en `revision`. Hiermee blijven bestaande automatiseringen en de dagweergave werken zonder extra verzoek.
+3. **De sensor houdt alleen het kleine deel vast:** `today`, `tomorrow`, `rolling_week` (zonder ingrediëntenlijsten), `expiring`, `replenishment_error`, `automatic_shopping`, `cellar_popup`, `shopping_entity` en `revision`. Hiermee blijven bestaande automatiseringen en de dagweergave werken zonder extra verzoek.
 4. **De kaarten** halen bij het laden, en zodra `revision` verandert, één keer `get_view` op. Dat resultaat delen alle kaarten op dezelfde pagina via een gedeelde cache in de module, zodat drie kaarten niet drie keer ophalen. Gebruik daarna die gegevens in plaats van `state.attributes`. Wacht met renderen tot de gegevens binnen zijn. Toon tot die tijd de vorige stand, niet een lege kaart, om verspringen te voorkomen.
 5. **Haal de verversing per kwartier weg uit de sensor**, behalve waar de datum of avondgrens echt verandert. Ververs dus op middernacht en op `evening_starts_at`.
 

@@ -705,5 +705,29 @@ class ModelTests(unittest.TestCase):
         self.assertIsNone(data["products"][product_id]["stock_quantity_per_package"])
 
 
+class ReplenishmentListTests(unittest.TestCase):
+    DEFAULT = "todo.eetplanning_boodschappen"
+
+    def test_existing_install_keeps_ledger_on_default_list(self):
+        data = {"replenishment_ledger": {"Melk": {"mode": "owned", "uid": "1", "token": "t", "expected": "x"}}}
+        self.assertIs(model.use_replenishment_list(data, self.DEFAULT, self.DEFAULT), data)
+
+    def test_switching_list_starts_fresh_ledger_without_touching_original(self):
+        data = {"replenishment_ledger": {"Melk": {"mode": "manual"}}, "stock": {"Melk": {}}}
+        updated = model.use_replenishment_list(data, "todo.boodschappen", self.DEFAULT)
+        self.assertEqual(updated["replenishment_ledger"], {})
+        self.assertEqual(updated["replenishment_list"], "todo.boodschappen")
+        self.assertEqual(updated["stock"], data["stock"])
+        self.assertEqual(data["replenishment_ledger"], {"Melk": {"mode": "manual"}})
+        self.assertIs(model.use_replenishment_list(updated, "todo.boodschappen", self.DEFAULT), updated)
+        back = model.use_replenishment_list(updated, self.DEFAULT, self.DEFAULT)
+        self.assertEqual((back["replenishment_ledger"], back["replenishment_list"]), ({}, self.DEFAULT))
+
+    def test_ledger_list_survives_changes(self):
+        data = model.use_replenishment_list(model.migrate(model.empty()), "todo.boodschappen", self.DEFAULT)
+        data = model.change(data, "set_preferences", {"preferences": {"shopping_favorites": ["Melk"]}}, "2026-01-31")
+        self.assertEqual(data["replenishment_list"], "todo.boodschappen")
+
+
 if __name__ == "__main__":
     unittest.main()

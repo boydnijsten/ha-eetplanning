@@ -9,5 +9,19 @@
     "abort": {
       "already_configured": "Eetplanning is al ingesteld."
     }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Instellingen",
+        "description": "Centrale instellingen voor Eetplanning.",
+        "data": {
+          "shopping_entity": "Boodschappenlijst"
+        },
+        "data_description": {
+          "shopping_entity": "To-do-lijst waarop automatische aanvullingen bij minimumvoorraad komen. Kaarten zonder eigen lijst gebruiken deze ook."
+        }
+      }
+    }
   }
 }

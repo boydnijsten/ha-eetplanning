@@ -8,20 +8,20 @@ from homeassistant.helpers.storage import Store
 from homeassistant.helpers import dispatcher
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.util import dt as dt_util
-from .const import DOMAIN
+from .const import DEFAULT_SHOPPING_ENTITY, DOMAIN
 from .supermarkets import Supermarkets, catalog, configure
-from .model import empty, change, snapshot, migrate, replenishment_step, stock_names
+from .model import empty, change, snapshot, migrate, replenishment_step, stock_names, use_replenishment_list
 
 _LOGGER = logging.getLogger(__name__)
-SHOPPING_ENTITY = "todo.eetplanning_boodschappen"
 STOCK_OPERATIONS = {"set_stock", "adjust_stock", "record_stock_use", "finish_meal", "set_prep_task",
                     "undo_inventory", "set_preferences", "upsert_product", "add_product_to_stock",
                     "delete_product", "delete_stock"}
 
 
 class Database:
-    def __init__(self, hass):
+    def __init__(self, hass, shopping_entity=DEFAULT_SHOPPING_ENTITY):
         self.hass = hass
+        self.shopping_entity = shopping_entity
         self.store = Store(hass, 1, DOMAIN, private=True)
         self.lock = asyncio.Lock()
         self.markets = Supermarkets()
@@ -34,10 +34,12 @@ class Database:
     async def load(self):
         saved = await self.store.async_load()
         if saved is not None:
-            updated = migrate(saved)
+            updated = use_replenishment_list(migrate(saved), self.shopping_entity, DEFAULT_SHOPPING_ENTITY)
             if updated != saved:
                 await self.store.async_save(updated)
             self.data = updated
+        else:
+            self.data = use_replenishment_list(self.data, self.shopping_entity, DEFAULT_SHOPPING_ENTITY)
 
     async def mutate(self, operation, payload):
         async with self.lock:
@@ -99,16 +101,16 @@ class Database:
             if self._stopped:
                 return
             try:
-                state = self.hass.states.get(SHOPPING_ENTITY)
+                state = self.hass.states.get(self.shopping_entity)
                 if state is None or state.state in ("unavailable", "unknown"):
                     raise RuntimeError("Boodschappenlijst niet beschikbaar")
                 limit = 4 * (len(stock_names(self.data)) + len(self.data.get("replenishment_ledger", {}))) + 10
                 previous_action = None
                 for _ in range(limit):
                     response = await self.hass.services.async_call("todo", "get_items",
-                        {"entity_id": SHOPPING_ENTITY, "status": ["needs_action", "completed"]},
+                        {"entity_id": self.shopping_entity, "status": ["needs_action", "completed"]},
                         blocking=True, return_response=True)
-                    items = response[SHOPPING_ENTITY]["items"]
+                    items = response[self.shopping_entity]["items"]
                     if not isinstance(items, list):
                         raise ValueError("Invalid to-do response")
                     ledger, action = replenishment_step(self.data, items)
@@ -125,7 +127,7 @@ class Database:
                     previous_action = action
                     service, payload = action
                     await self.hass.services.async_call("todo", service,
-                        {"entity_id": SHOPPING_ENTITY, **payload}, blocking=True)
+                        {"entity_id": self.shopping_entity, **payload}, blocking=True)
                 else:
                     raise RuntimeError("Aanvulsynchronisatie heeft de limiet bereikt")
                 self.replenishment_error = None
@@ -145,5 +147,6 @@ class Database:
         result = snapshot(self.data, now.date().isoformat(), (now.hour, now.minute) >= (18, 30))
         result["supermarkets"] = catalog(self.data)
         result["replenishment_error"] = self.replenishment_error
+        result["shopping_entity"] = self.shopping_entity
         result["automatic_shopping"] = {r["uid"]: r["expected"] for r in self.data.get("replenishment_ledger", {}).values() if r.get("mode") == "owned" and r.get("uid")}
         return result

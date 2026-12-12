@@ -239,12 +239,13 @@ class EetplanningCard extends HTMLElement {
   disconnectedCallback(){this.stopCellarTimer();this.cellarObservation.clear();}
   resetForm() { this.rating=null; this.portions=0; this.freezerNote=""; this.edit=false; this.details=false; this.mealUsage=null; this.mealPick=""; this.mealAlternatives=null; }
   static getStubConfig() { return {entity:"sensor.eetplanning_vandaag",shopping_entity:"todo.eetplanning_boodschappen"}; }
+  get shoppingEntity(){return this.config?.shopping_entity||this._hass?.states[this.config?.entity||"sensor.eetplanning_vandaag"]?.attributes?.shopping_entity||"todo.eetplanning_boodschappen";}
   static getConfigElement(){return document.createElement("eetplanning-card-editor");}
   setConfig(config) {
     this.config={...EetplanningCard.getStubConfig(),...config};
     this.cellarObservation.clear();this.stopCellarTimer();this.autoCellar=false;
     this._state=this._hass?.states[this.config.entity];
-    this._shoppingState=this._hass?.states[this.config.shopping_entity];
+    this._shoppingState=this._hass?.states[this.shoppingEntity];
     this.shoppingRequest++; this.shoppingItems=null; this.shoppingLoading=false; this.shoppingError="";
     this.resetForm(); this.render();
     if(this.tab==="shopping" && this._hass) this.loadShopping();
@@ -252,7 +253,7 @@ class EetplanningCard extends HTMLElement {
   set hass(value) {
     this._hass=value;
     const state=value.states[this.config?.entity];
-    const shoppingState=value.states[this.config?.shopping_entity];
+    const shoppingState=value.states[this.shoppingEntity];
     const shoppingChanged=shoppingState!==this._shoppingState;
     const autoChanged=JSON.stringify(state?.attributes?.automatic_shopping||{})!==JSON.stringify(this._state?.attributes?.automatic_shopping||{});
     this._shoppingState=shoppingState;
@@ -563,7 +564,7 @@ class EetplanningCard extends HTMLElement {
         if(this.undoStacks[kind].length>50) this.undoStacks[kind].shift();
       }
       if(service==="finish_meal") this.resetForm();
-      if(!this.libraryCard&&["set_stock","adjust_stock","record_stock_use","finish_meal","set_prep_task","undo_inventory","set_preferences","upsert_product","add_product_to_stock","delete_product","delete_stock"].includes(service)&&this._hass.states[this.config.shopping_entity])await this.loadShopping();
+      if(!this.libraryCard&&["set_stock","adjust_stock","record_stock_use","finish_meal","set_prep_task","undo_inventory","set_preferences","upsert_product","add_product_to_stock","delete_product","delete_stock"].includes(service)&&this._hass.states[this.shoppingEntity])await this.loadShopping();
       return true;
     } catch(e) { this.error=e.message||String(e); return false; }
     finally { this.busy=false; this.render(); }
@@ -584,7 +585,7 @@ class EetplanningCard extends HTMLElement {
   async loadShopping() {
     if(!this._hass || !this.config) return;
     const request=++this.shoppingRequest;
-    const entity=this.config.shopping_entity;
+    const entity=this.shoppingEntity;
     if(!this._hass.states[entity]) {
       this.shoppingItems=null; this.shoppingLoading=false;
       this.shoppingError="Boodschappenlijst niet beschikbaar"; this.render(); return;
@@ -611,7 +612,7 @@ class EetplanningCard extends HTMLElement {
     if(this.busy||this.shoppingLoading) return;
     this.busy=true; this.shoppingError=""; this.render();
     try {
-      await this._hass.callService("todo",service,data,{entity_id:this.config.shopping_entity});
+      await this._hass.callService("todo",service,data,{entity_id:this.shoppingEntity});
       if(service==="add_item") this.newItem="";
       await this.loadShopping();
     } catch(e) { this.shoppingError=e.message||String(e); }
@@ -2488,6 +2489,7 @@ class EetplanningShoppingCardEditor extends HTMLElement {
 class EetplanningShoppingCard extends HTMLElement {
   constructor(){super();this.attachShadow({mode:"open"});this.items=null;this.request=0;this.loading=false;this.busy=false;this.error="";this.showDone=false;}
   static getStubConfig(){return {entity:"sensor.eetplanning_vandaag",shopping_entity:"todo.eetplanning_boodschappen"};}
+  get shoppingEntity(){return this.config?.shopping_entity||this._hass?.states[this.config?.entity||"sensor.eetplanning_vandaag"]?.attributes?.shopping_entity||"todo.eetplanning_boodschappen";}
   static getConfigElement(){return document.createElement("eetplanning-shopping-card-editor");}
   setConfig(config){
     this.config={...EetplanningShoppingCard.getStubConfig(),...config};
@@ -2499,14 +2501,14 @@ class EetplanningShoppingCard extends HTMLElement {
   set hass(hass){
     const old=this._hass;this._hass=hass;if(!this.config)return;
     const c=this.config,changed=id=>id&&old?.states[id]!==hass.states[id];
-    if(changed(c.shopping_entity)||changed(c.session_sensor)){if(this.isConnected)this.refresh();}
+    if(changed(this.shoppingEntity)||changed(c.session_sensor)){if(this.isConnected)this.refresh();}
     if(!old||changed(c.entity)||changed(c.active_entity)||changed(c.session_sensor)||changed(c.deposit_entity))this.render();
   }
   getCardSize(){return 8;}
   getGridOptions(){return {columns:"full",rows:"auto"};}
   async refresh(){
     if(!this._hass||!this.config||!this.isConnected||this.loading)return;
-    const entity=this.config.shopping_entity,token=++this.request;
+    const entity=this.shoppingEntity,token=++this.request;
     this.loading=true;if(!this.items)this.render();
     try{
       const response=await this._hass.callWS({type:"call_service",domain:"todo",service:"get_items",target:{entity_id:entity},service_data:{status:["needs_action","completed"]},return_response:true});
@@ -2585,7 +2587,7 @@ class EetplanningShoppingCard extends HTMLElement {
     if(this.error)card.append(node("div",this.error,"error"));
     if(!this.items)card.append(node("div",this.error?"Probeer opnieuw te laden.":"Boodschappen ophalen…","sub"));
     const itemButton=(item,completed=false)=>{
-      const b=button("",()=>this.action("todo","update_item",{item:item.uid,status:completed?"needs_action":"completed"},{entity_id:c.shopping_entity}),"item"+(completed?" done":""),!item.uid||!!this.error);
+      const b=button("",()=>this.action("todo","update_item",{item:item.uid,status:completed?"needs_action":"completed"},{entity_id:this.shoppingEntity}),"item"+(completed?" done":""),!item.uid||!!this.error);
       b.setAttribute("role","checkbox");b.setAttribute("aria-checked",String(completed));b.append(icon(completed?"checkbox-marked":"checkbox-blank-outline"));
       const label=node("div",undefined,"item-text");label.append(node("span",shoppingQuantityTitle(item),"name"));
       const note=String(item.description||"").split(/\r?\n/).filter(l=>!/^Eetplanning-ID: [a-f0-9]{32}$/.test(l)&&!/^Groep:\s*/i.test(l)&&l!=="Vaste boodschappen").join("\n").trim();

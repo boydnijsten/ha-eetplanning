@@ -5,7 +5,7 @@ from aiohttp import web
 from homeassistant.components.http import HomeAssistantView
 from homeassistant.core import SupportsResponse
 from homeassistant.exceptions import HomeAssistantError
-from .const import DOMAIN, CARD_URL
+from .const import CARD_URL, CONF_SHOPPING_ENTITY, DEFAULT_SHOPPING_ENTITY, DOMAIN
 from .storage import Database
 from .supermarkets.services import register as register_supermarkets
 from .model import recipe_details, CATEGORY_OPS, category_settings
@@ -80,7 +80,7 @@ async def async_setup(hass, config):
 
 
 async def async_setup_entry(hass, entry):
-    db = Database(hass)
+    db = Database(hass, entry.options.get(CONF_SHOPPING_ENTITY, DEFAULT_SHOPPING_ENTITY))
     await db.load()
     hass.data[DOMAIN] = db
     await hass.config_entries.async_forward_entry_setups(entry, ["sensor"])

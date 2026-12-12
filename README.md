@@ -24,7 +24,7 @@ Eetplanning is a local Home Assistant custom integration for meal planning, reci
 1. In HACS, add this repository as a custom repository with category **Integration** and download it. Alternatively, copy `custom_components/eetplanning` to your Home Assistant configuration directory.
 2. Restart Home Assistant.
 3. Go to **Settings → Devices & services → Add integration** and select **Eetplanning**.
-4. Create or select a Home Assistant to-do list for shopping.
+4. Create a Home Assistant to-do list for shopping, for example a local to-do list named *Eetplanning boodschappen*. If you use another list, select it afterwards under **Configure** on the integration.
 5. Under **Settings → Dashboards → Resources** (advanced mode), add the following resource as a JavaScript module:
 
    `/eetplanning/eetplanning-card.js`
@@ -157,7 +157,7 @@ Portions can be withdrawn individually. Undo can restore the original batch and 
 
 The card reads and modifies the configured Home Assistant to-do list.
 
-Automatic stock replenishment uses the shared native list `todo.eetplanning_boodschappen`. Known stock below its minimum produces one generic article item, with the shortage rounded up to whole purchase packages. The desired/target quantity is advisory only. Existing open items matching the article name or its explicitly linked product names/receipt aliases (including a product suffix separated by ` – `) take precedence. An unchanged integration-owned item is updated as stock changes and removed once the minimum is met. A manually edited, completed or removed item is left alone for the remainder of that shortage episode; reaching the minimum resets suppression. Unknown counts do not trigger purchases or clear existing requests. Ownership and pending actions are stored persistently; reconciliation runs after stock-related mutations, at startup and once per minute. A to-do service failure does not roll back saved stock; the integration retries and shows an error. Native to-do services do not offer atomic compare-and-swap against concurrent external edits; reconciliation re-reads the list before each mutation. No automatic choice of brand, store or product variant. Favorites are derived from stock products and the `shopping_favorites` preference. The `standard_pantry` preference also defines stock products whose quantities have not yet been counted.
+Automatic stock replenishment uses one central to-do list, `todo.eetplanning_boodschappen` by default. Change it under **Settings → Devices & services → Eetplanning → Configure**. The sensor exposes the chosen list as `shopping_entity`; cards without their own `shopping_entity` use it. After switching lists, the integration starts managing the new list from scratch: items it created on the previous list stay there and are no longer updated or removed. Known stock below its minimum produces one generic article item, with the shortage rounded up to whole purchase packages. The desired/target quantity is advisory only. Existing open items matching the article name or its explicitly linked product names/receipt aliases (including a product suffix separated by ` – `) take precedence. An unchanged integration-owned item is updated as stock changes and removed once the minimum is met. A manually edited, completed or removed item is left alone for the remainder of that shortage episode; reaching the minimum resets suppression. Unknown counts do not trigger purchases or clear existing requests. Ownership and pending actions are stored persistently; reconciliation runs after stock-related mutations, at startup and once per minute. A to-do service failure does not roll back saved stock; the integration retries and shows an error. Native to-do services do not offer atomic compare-and-swap against concurrent external edits; reconciliation re-reads the list before each mutation. No automatic choice of brand, store or product variant. Favorites are derived from stock products and the `shopping_favorites` preference. The `standard_pantry` preference also defines stock products whose quantities have not yet been counted.
 
 Shopping items can be grouped using their to-do descriptions. The integration does not automatically generate shopping lists from meal plans or synchronize purchased items to stock.
 
@@ -167,7 +167,7 @@ Default entity IDs may differ depending on your installation.
 
 | Entity | Purpose |
 | --- | --- |
-| `sensor.eetplanning_vandaag` | Today's meal; attributes include today's and tomorrow's plans, the current calendar week (week) and a seven-day overview starting today (rolling_week), preparation tasks, stock, reference unit prices, shopping favorites, freezer batches and warnings |
+| `sensor.eetplanning_vandaag` | Today's meal; attributes include today's and tomorrow's plans, the current calendar week (week) and a seven-day overview starting today (rolling_week), preparation tasks, stock, reference unit prices, shopping favorites, freezer batches, warnings and the central shopping list (`shopping_entity`). The attributes are not stored in the recorder history because of their size |
 | `sensor.eetplanning_vriezer_waarschuwing` | Number of freezer portions within or past the quality-date warning window; attributes include affected batches |
 
 ## Home Assistant actions

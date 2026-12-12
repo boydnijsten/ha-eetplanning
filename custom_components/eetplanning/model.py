@@ -1679,6 +1679,20 @@ def manual_todo_matches(data, name, item, exclude_uid=None):
     return key(summary) in names or key(summary.split(" – ", 1)[0]) in names
 
 
+def use_replenishment_list(data, entity_id, default):
+    """Start a fresh ledger when the configured shopping list changes.
+
+    Items the integration created on the previous list are left there untouched; they are
+    simply no longer managed. Existing installations without a recorded list used the default.
+    """
+    if data.get("replenishment_list", default) == entity_id:
+        return data
+    updated = deepcopy(data)
+    updated["replenishment_ledger"] = {}
+    updated["replenishment_list"] = entity_id
+    return updated
+
+
 def replenishment_step(data, items):
     """Return a persistent ledger and at most one to-do operation.
 
