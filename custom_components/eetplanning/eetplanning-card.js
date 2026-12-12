@@ -9,6 +9,9 @@ function recipeRatingMatches(rating,filter){
 }
 const DEFAULT_STORAGE_LOCATIONS=["Kelder","Keuken","Koelkast","Vriezer"];
 // Central storage locations from the sensor; the default list only covers an older backend.
+// Meal registration stands out from the central time; without a time it always does.
+function registrationStart(time){const m=/^([01][0-9]|2[0-3]):([0-5][0-9])$/.exec(time||"");return m?Number(m[1])*60+Number(m[2]):null;}
+function registrationDue(time,now=new Date()){const start=registrationStart(time);return start===null||now.getHours()*60+now.getMinutes()>=start;}
 function storageLocations(attrs){return Array.isArray(attrs?.storage_locations)?attrs.storage_locations:DEFAULT_STORAGE_LOCATIONS;}
 const STOCK_UNITS = ["stuk","fles","blik","pot","zak","pak","pakje","bakje","rol","doos","bol","tablet","verpakking","kg","g","liter","ml"];
 const PACK_UNITS = ["stuk","fles","blik","pot","zak","pak","rol","doos","verpakking","sixpack","multipack","tray","krat","bundel"];
@@ -242,6 +245,14 @@ class EetplanningCard extends HTMLElement {
   resetForm() { this.rating=null; this.portions=0; this.freezerNote=""; this.edit=false; this.details=false; this.mealUsage=null; this.mealPick=""; this.mealAlternatives=null; }
   static getStubConfig() { return {entity:"sensor.eetplanning_vandaag",shopping_entity:"todo.eetplanning_boodschappen"}; }
   get shoppingEntity(){return this.config?.shopping_entity||this._hass?.states[this.config?.entity||"sensor.eetplanning_vandaag"]?.attributes?.shopping_entity||"todo.eetplanning_boodschappen";}
+  scheduleRegistration(time){
+    // Re-render once when the registration time is reached; never interrupt an open popup or edit.
+    clearTimeout(this._registrationTimer);
+    const start=registrationStart(time);if(start===null)return;
+    const now=new Date(),wait=(start*60-(now.getHours()*3600+now.getMinutes()*60+now.getSeconds()))*1000;
+    if(wait<=0)return;
+    this._registrationTimer=setTimeout(()=>{this._registrationTimer=null;if(!this.isConnected)return;if(this.popup||this.edit||this.busy){this.scheduleRegistration(time);setTimeout(()=>{if(this.isConnected&&!this.popup&&!this.edit&&!this.busy)this.render();},60000);return;}this.render();},wait+500);
+  }
   static getConfigElement(){return document.createElement("eetplanning-card-editor");}
   setConfig(config) {
     this.config={...EetplanningCard.getStubConfig(),...config};
@@ -1918,6 +1929,8 @@ class EetplanningCard extends HTMLElement {
       .freezer-shortcut ha-icon{--mdc-icon-size:20px}.freezer-shortcut .freezer-count{font-size:11px;font-variant-numeric:tabular-nums;font-weight:600}.nav .freezer-shortcut.expiring{color:var(--warning-color,#e4a126)}
       .recipe-extra-row{flex-wrap:wrap}.recipe-extra-row .spacer{flex:1 1 120px}.recipe-extra-row input{width:64px;min-width:0}.recipe-extra-row .step{flex-shrink:0}.recipe-extra-section select{min-width:0}
       .recipe-freezer-toolbar{display:flex;gap:6px;flex-wrap:wrap;justify-content:space-between}.recipe-freezer-toolbar button{display:flex;gap:5px;align-items:center;font-size:12px}.recipe-freezer-toolbar button.active{background:var(--primary-color);color:var(--text-primary-color,#fff)}.recipe-freezer-tag{display:flex;align-items:center;gap:4px;color:var(--primary-color);font-size:12px}.recipe-freezer-tag.warn{color:var(--warning-color,#e4a126)}.recipe-freezer-tag ha-icon{--mdc-icon-size:16px}.stock-primary{background:var(--primary-color);color:var(--text-primary-color,#fff);justify-content:center;min-height:60px;font-size:16px;font-weight:600;margin:0 0 12px}.today-action.register-meal{background:color-mix(in srgb,var(--primary-color) 15%,var(--card-background-color));color:var(--primary-text-color);border-color:var(--primary-color)}
+.today-action.register-meal.waiting{background:transparent;border-color:var(--divider-color);font-weight:500}
+.today-action.register-meal.due{background:var(--primary-color);color:var(--text-primary-color,#fff);border-color:var(--primary-color)}
       .today-actions{display:flex;flex-direction:column;gap:8px;margin:10px 0}
       .today-action{display:flex;align-items:center;text-align:left;gap:10px;width:100%;padding:10px 12px;min-height:56px;border-radius:12px;border:1px solid transparent;box-sizing:border-box}
       .today-action ha-icon{flex-shrink:0;--mdc-icon-size:24px}.today-action .action-label{display:flex;flex:1;min-width:0;flex-direction:column;gap:2px;overflow-wrap:anywhere;line-height:1.35}.today-action .action-label strong{font-size:14px}.today-action .action-label .small{line-height:1.35}
@@ -2162,7 +2175,8 @@ class EetplanningCard extends HTMLElement {
         }
         const rating=this.ratingSummary(t.rating); if(rating) card.append(rating);
         const link=this.link(t.recipe_url); if(link) card.append(link);
-        const register=this.button("",()=>this.openMealRegistration(t),this.busy,"today-action register-meal");
+        const due=registrationDue(a.meal_registration_from);if(!due)this.scheduleRegistration(a.meal_registration_from);
+        const register=this.button("",()=>this.openMealRegistration(t),this.busy,"today-action register-meal "+(due?"due":"waiting"));
         register.append(this.icon("clipboard-check-outline"),this.node("span","Maaltijd registreren"));
         actions.append(register);card.append(actions);
       } else if(t.name) {
@@ -2306,10 +2320,10 @@ function renderCentralSettings(owner,body,a){
       root.append(box);
     }
   }else if(owner.settingsTab==="general"){
-    const box=section(),current=a.meal_registration_from||"18:30";
+    const box=section(),current=a.meal_registration_from||"";
     if(owner.settingsDraft?.type!=="general")owner.settingsDraft={type:"general",time:current};
     const d=owner.settingsDraft;
-    box.append(n("strong","Maaltijd registreren"),n("div","Vanaf dit tijdstip geldt de maaltijd van vandaag als klaar om te registreren.","small"),field("Registreren vanaf",d.time,v=>d.time=v,"time"));
+    box.append(n("strong","Maaltijd registreren"),n("div","Vanaf dit tijdstip valt de knop Maaltijd registreren op. Leeg laten: de knop valt altijd op.","small"),field("Registreren vanaf",d.time,v=>d.time=v,"time"));
     box.append(button("Opslaan",()=>call("set_preferences",{preferences:{meal_registration_from:(d.time||"").slice(0,5)||null}},true),false,"primary"));
     root.append(box);
   }else{

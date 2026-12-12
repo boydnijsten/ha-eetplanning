@@ -10,7 +10,7 @@ from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.util import dt as dt_util
 from .const import DEFAULT_SHOPPING_ENTITY, DOMAIN
 from .supermarkets import Supermarkets, catalog, configure
-from .model import empty, change, snapshot, migrate, replenishment_step, stock_names, use_replenishment_list, describe_change, registration_time
+from .model import empty, change, snapshot, migrate, replenishment_step, stock_names, use_replenishment_list, describe_change, registration_due
 
 _LOGGER = logging.getLogger(__name__)
 STOCK_OPERATIONS = {"set_stock", "adjust_stock", "record_stock_use", "finish_meal", "set_prep_task",
@@ -152,7 +152,7 @@ class Database:
 
     def view(self):
         now = dt_util.now()
-        result = snapshot(self.data, now.date().isoformat(), (now.hour, now.minute) >= registration_time(self.data))
+        result = snapshot(self.data, now.date().isoformat(), registration_due(self.data, now.hour, now.minute))
         result["supermarkets"] = catalog(self.data)
         result["replenishment_error"] = self.replenishment_error
         result["shopping_entity"] = self.shopping_entity

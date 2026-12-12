@@ -69,7 +69,8 @@ class CoreActions(unittest.IsolatedAsyncioTestCase):
             await self.call("delete_storage_location", {"location_id": "loc-test"}, response=False)
         await self.call("delete_storage_location", {"location_id": "loc-test", "replacement_location_id": "loc-kelder"}, response=False)
         self.assertEqual(self.db.view()["stock"]["Melk"]["storage_location"], "Kelder")
-        self.assertEqual(self.db.view()["meal_registration_from"], "18:30")
+        self.assertIsNone(self.db.view()["meal_registration_from"])
+        self.assertTrue(self.db.view()["after_dinner"])
 
     async def test_describe_actions(self):
         listing = await self.hass.services.async_call(

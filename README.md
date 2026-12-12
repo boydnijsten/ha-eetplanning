@@ -205,7 +205,7 @@ Every data-changing action in the table below accepts an optional `dry_run: true
 | `set_freezer_note` | `batch_id`, optional `note` (up to 500 characters; null, empty or omitted clears it). Updates batch-specific text only. |
 | `consume_freezer` | `batch_id`, optional `portions` (default 1), optional `undo_id`. |
 | `undo_inventory` | `undo_id` from a successful adjust_stock, record_stock_use or consume_freezer action. An action can only be undone once. |
-| `set_preferences` | `preferences`: object merged at the top level. `meal_registration_from` (HH:MM, or null for 18:30) is validated: the time from which today's meal counts as ready to register. |
+| `set_preferences` | `preferences`: object merged at the top level. `meal_registration_from` (HH:MM, or null) is validated: from this time the daily card highlights the meal registration button; without a time it is always highlighted. The card re-renders at that time; it uses the display's clock. |
 | `upsert_storage_location` | `location_id` (omit, null or empty for a new location), `name` (unique), `icon` (MDI slug). Renaming updates linked stock articles. |
 | `delete_storage_location` | `location_id`, `replacement_location_id` when articles use it (another location ID, or null to clear). Stock quantities are not changed. |
 | `set_storage_location_order` | `location_order`: every storage location ID exactly once. |

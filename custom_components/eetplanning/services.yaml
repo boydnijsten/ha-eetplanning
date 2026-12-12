@@ -83,7 +83,7 @@ consume_freezer:
         object:
 set_preferences:
   name: Set preferences
-  description: "Payload: preferences object; merges top-level keys. meal_registration_from (HH:MM, or null for 18:30) sets the time from which today's meal counts as ready to register. Optional dry_run: true (call with return_response) validates the payload and returns the change summary without saving anything. With return_response, a normal call returns the same summary of changed sections and keys. Full payload schema: describe_actions."
+  description: "Payload: preferences object; merges top-level keys. meal_registration_from (HH:MM, or null) sets the time from which the meal registration button is highlighted; without a time it is always highlighted. Optional dry_run: true (call with return_response) validates the payload and returns the change summary without saving anything. With return_response, a normal call returns the same summary of changed sections and keys. Full payload schema: describe_actions."
   fields:
     payload:
       required: true

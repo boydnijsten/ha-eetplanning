@@ -68,7 +68,7 @@ De eigenaar heeft op 12 december 2026 akkoord gegeven op de richting van deze dr
 
 *Stand 12 dec: klaar. Opslaglocaties centraal met ID's, migratie, drie acties, tab Locaties in Algemene instellingen. Avondgrens heet nu `meal_registration_from` (instelbaar in tab Algemeen). Trefwoorden verwijderd; de migratie legt de eerder geraden categorie één keer vast. Kaart gecontroleerd in een testpagina met nagebootste Home Assistant. Nog niet gecontroleerd in de echte Home Assistant of op de Wall Display.*
 
-*Open vraag aan de eigenaar: sinds 11 december gebruikt de kaart `after_dinner` niet meer, dus de knop "Maaltijd registreren" staat altijd even prominent. Moet de knop vanaf `meal_registration_from` weer opvallen?*
+*Besluit eigenaar: de knop "Maaltijd registreren" valt op vanaf `meal_registration_from`, en altijd als er geen tijd is ingevuld. De instelling blijft centraal. De kaart tekent zichzelf op het tijdstip opnieuw.*
 
 **Probleem.** Volgens spelregel 8 horen persoonlijke keuzes in de configuratie. Drie dingen staan nu vast in de code:
 
@@ -121,7 +121,7 @@ Bouw dit pas na taak 2. Taak 2 lost het opslagprobleem op, deze taak de hoeveelh
 2. **Leesactie `get_view`** (`SupportsResponse.ONLY`) die de volledige `view()` teruggeeft, met `revision`.
 3. **De sensor houdt alleen het kleine deel vast:** `today`, `tomorrow`, `rolling_week` (zonder ingrediëntenlijsten), `expiring`, `replenishment_error`, `automatic_shopping`, `cellar_popup`, `shopping_entity` en `revision`. Hiermee blijven bestaande automatiseringen en de dagweergave werken zonder extra verzoek.
 4. **De kaarten** halen bij het laden, en zodra `revision` verandert, één keer `get_view` op. Dat resultaat delen alle kaarten op dezelfde pagina via een gedeelde cache in de module, zodat drie kaarten niet drie keer ophalen. Gebruik daarna die gegevens in plaats van `state.attributes`. Wacht met renderen tot de gegevens binnen zijn. Toon tot die tijd de vorige stand, niet een lege kaart, om verspringen te voorkomen.
-5. **Haal de verversing per kwartier weg uit de sensor**, behalve waar de datum of avondgrens echt verandert. Ververs dus op middernacht en op `evening_starts_at`.
+5. **Haal de verversing per kwartier weg uit de sensor**, behalve waar de datum of avondgrens echt verandert. Ververs dus op middernacht. De registratieknop heeft al een eigen timer in de kaart.
 
 **Let op.**
 - ChatGPT kan nu de volledige view via de sensor lezen. Leg in de README en in `services.yaml` vast dat dit voortaan via `get_view` gaat. Noem het als wijziging in de eerstvolgende release notes.

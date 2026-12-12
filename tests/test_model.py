@@ -838,22 +838,28 @@ class StorageLocationTests(unittest.TestCase):
         view = model.snapshot(model.migrate(self.legacy()), self.today)
         self.assertEqual(view["storage_locations"][:4], ["Kelder", "Keuken", "Koelkast", "Vriezer"])
         self.assertEqual(view["storage_location_records"][0], {"id": "loc-kelder", "name": "Kelder", "icon": "stairs-down"})
-        self.assertEqual(view["meal_registration_from"], "18:30")
+        self.assertIsNone(view["meal_registration_from"])
 
 
 class RegistrationTimeTests(unittest.TestCase):
-    def test_default_setting_and_validation(self):
+    def test_no_time_means_always_due(self):
         data = model.migrate(model.empty())
-        self.assertEqual(model.registration_time(data), (18, 30))
-        data = model.change(data, "set_preferences", {"preferences": {"meal_registration_from": "17:45"}}, "2026-01-31")
+        self.assertIsNone(model.registration_time(data))
+        self.assertTrue(model.registration_due(data, 0, 0))
+        self.assertIsNone(model.snapshot(data, "2026-01-31")["meal_registration_from"])
+
+    def test_time_setting_and_validation(self):
+        data = model.change(model.migrate(model.empty()), "set_preferences",
+                            {"preferences": {"meal_registration_from": "17:45"}}, "2026-01-31")
         self.assertEqual(model.registration_time(data), (17, 45))
+        self.assertFalse(model.registration_due(data, 17, 44))
+        self.assertTrue(model.registration_due(data, 17, 45))
         self.assertEqual(model.snapshot(data, "2026-01-31")["meal_registration_from"], "17:45")
         for value in ("25:00", "7:30", 1830):
             with self.assertRaises(ValueError):
                 model.change(data, "set_preferences", {"preferences": {"meal_registration_from": value}}, "2026-01-31")
         data = model.change(data, "set_preferences", {"preferences": {"meal_registration_from": None}}, "2026-01-31")
-        self.assertEqual(model.registration_time(data), (18, 30))
-
+        self.assertIsNone(model.registration_time(data))
 
 if __name__ == "__main__":
     unittest.main()

@@ -105,7 +105,6 @@ def legacy_stock_category(name):
 DEFAULT_LOCATIONS = (("loc-kelder", "Kelder", "stairs-down"), ("loc-keuken", "Keuken", "silverware-fork-knife"),
                      ("loc-koelkast", "Koelkast", "fridge-outline"), ("loc-vriezer", "Vriezer", "snowflake"))
 LOCATION_OPS = ("upsert_storage_location", "delete_storage_location", "set_storage_location_order")
-DEFAULT_REGISTRATION_TIME = "18:30"
 TIME_PATTERN = r"([01][0-9]|2[0-3]):[0-5][0-9]"
 
 
@@ -658,17 +657,22 @@ def location_change(data, operation, p):
 
 
 def registration_time(data, strict=False):
-    """Time from which today's meal counts as ready to register, as (hour, minute)."""
+    """(hour, minute) from which today's meal registration is highlighted, or None for always."""
     import re
     value = data.get("preferences", {}).get("meal_registration_from")
-    if value is None:
-        value = DEFAULT_REGISTRATION_TIME
-    elif not isinstance(value, str) or not re.fullmatch(TIME_PATTERN, value):
+    if value is None or value == "":
+        return None
+    if not isinstance(value, str) or not re.fullmatch(TIME_PATTERN, value):
         if strict:
-            raise ValueError("meal_registration_from moet een tijd als HH:MM zijn, of null voor 18:30.")
-        value = DEFAULT_REGISTRATION_TIME
+            raise ValueError("meal_registration_from moet een tijd als HH:MM zijn, of null om de knop altijd te laten opvallen.")
+        return None
     hour, minute = value.split(":")
     return int(hour), int(minute)
+
+
+def registration_due(data, hour, minute):
+    start = registration_time(data)
+    return start is None or (hour, minute) >= start
 
 
 def product_record(data, product_id):
@@ -1746,7 +1750,7 @@ def snapshot(data, today, after_dinner=False):
                          for when, entry in data["plan"].items() if when >= today},
             "storage_locations": [loc["name"] for loc in location_records(data)],
             "storage_location_records": location_records(data),
-            "meal_registration_from": "%02d:%02d" % registration_time(data),
+            "meal_registration_from": None if registration_time(data) is None else "%02d:%02d" % registration_time(data),
             "cellar_popup": deepcopy(preferences.get("cellar_popup", {})), "today": planned(today), "tomorrow": planned((d + timedelta(days=1)).isoformat()),
             "week": [planned((monday + timedelta(days=i)).isoformat()) for i in range(7)],
             "rolling_week": [planned((d + timedelta(days=i)).isoformat()) for i in range(7)],

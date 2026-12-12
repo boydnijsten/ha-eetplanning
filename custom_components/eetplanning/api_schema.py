@@ -295,7 +295,7 @@ ACTIONS = {
         {"preferences": {"type": "object", "description": "Each top-level key replaces the stored value.",
                          "properties": {"meal_registration_from": {
                              "type": ["string", "null"], "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
-                             "description": "Time (HH:MM) from which today's meal counts as ready to register; null restores 18:30."}}}},
+                             "description": "Time (HH:MM) from which the meal registration button is highlighted; null or empty highlights it always."}}}},
         ("preferences",), {"preferences": {"shopping_favorites": ["Melk"]}}),
     "set_prep_task": _change(
         "Check or uncheck a preparation task of today's unfinished meal; a linked thaw task deducts or restores stock.",
