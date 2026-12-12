@@ -11,7 +11,7 @@ get_recipe:
         object:
 upsert_recipe:
   name: Save recipe
-  description: "Payload: recipe_id, name, category, ingredients (legacy list of strings), base_servings (1–100 or null), preparation_minutes (1–1440 or null; total preparation time), ingredient_amounts (list of objects with name, quantity or null, unit or null, scale boolean, optional stock_name; quantities refer to base_servings and regenerate ingredient text), instructions (ordered list of preparation steps), rating (1–5 or null), recipe_url (optional HTTP(S) link or null), stock_items (list of exact stock product names), stock_amounts (object mapping article names to proposed quantities), notes. Existing unspecified fields are retained."
+  description: "Payload: recipe_id, name, category, ingredients (legacy list of strings), base_servings (1–100 or null), preparation_minutes (1–1440 or null; total preparation time), ingredient_amounts (list of objects with name, quantity or null, unit or null, scale boolean, optional stock_name, optional product_id (existing library product ID or null, independent of stock_name), optional alternative_product_ids (list of up to 30 existing product IDs); quantities refer to base_servings and regenerate ingredient text), instructions (ordered list of preparation steps), rating (1–5 or null), recipe_url (optional HTTP(S) link or null), stock_items (list of exact stock product names), stock_amounts (object mapping article names to proposed quantities), notes. Existing unspecified fields are retained."
   fields:
     payload:
       required: true
@@ -141,7 +141,7 @@ add_product_to_stock:
 
 delete_product:
   name: Delete a library product
-  description: "Payload: product_id, optional expected_name. Removes the specific product and its aliases, not the linked stock article or quantity. Legacy duplicate product metadata is cleared where applicable."
+  description: "Payload: product_id, optional expected_name. Removes the specific product and its aliases, not the linked stock article or quantity. Ingredient product references to the deleted product are removed; ingredient quantities and stock links are preserved. Legacy duplicate product metadata is cleared where applicable."
   fields:
     payload:
       required: true

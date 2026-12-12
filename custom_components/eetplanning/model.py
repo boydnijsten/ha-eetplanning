@@ -345,6 +345,13 @@ def delete_product(data, p):
                 for field in PRODUCT_METADATA:
                     raw[field] = None
     del data["products"][key]
+    # Keep ingredients and stock links intact when a library product is deleted.
+    for recipe in data.get("recipes", {}).values():
+        for row in recipe.get("ingredient_amounts", []):
+            if row.get("product_id") == key:
+                row["product_id"] = None
+            if key in (row.get("alternative_product_ids") or []):
+                row["alternative_product_ids"] = [x for x in row["alternative_product_ids"] if x != key]
 
 
 def delete_stock(data, p, today):
@@ -727,6 +734,10 @@ def change(current, operation, p, today):
             r["ingredient_amounts"] = ingredient_rows(p["ingredient_amounts"])
             if any(row["stock_name"] and row["stock_name"] not in stock_names(data) for row in r["ingredient_amounts"]):
                 raise ValueError("Unknown linked stock article")
+            for row in r["ingredient_amounts"]:
+                for product_id in ([row["product_id"]] if row["product_id"] else []) + row["alternative_product_ids"]:
+                    if product_id not in data.get("products", {}):
+                        raise ValueError("Unknown linked product: " + product_id)
             if r["ingredient_amounts"]:
                 r["ingredients"] = [ingredient_text(row) for row in r["ingredient_amounts"]]
         if any(row.get("quantity") is not None and row.get("scale", True) for row in r.get("ingredient_amounts", [])) and r.get("base_servings") is None:
@@ -1147,7 +1158,15 @@ def ingredient_rows(value):
         unit = None if unit in (None, "") else string(unit, 32)
         stock_name = row.get("stock_name")
         stock_name = None if stock_name in (None, "") else string(stock_name, 100)
-        result.append({"name": name, "quantity": amount, "unit": unit, "scale": scale, "stock_name": stock_name})
+        product_id = row.get("product_id")
+        product_id = None if product_id is None or product_id == "" else string(product_id, 100)
+        alternatives = row.get("alternative_product_ids", [])
+        if not isinstance(alternatives, list) or len(alternatives) > 30:
+            raise ValueError("alternative_product_ids must be a list of up to 30 product IDs")
+        alternatives = list(dict.fromkeys(string(x, 100) for x in alternatives))
+        alternatives = [x for x in alternatives if x != product_id]
+        result.append({"name": name, "quantity": amount, "unit": unit, "scale": scale, "stock_name": stock_name,
+                       "product_id": product_id, "alternative_product_ids": alternatives})
     return result
 
 

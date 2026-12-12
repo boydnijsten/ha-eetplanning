@@ -185,6 +185,37 @@ class ModelTests(unittest.TestCase):
         result = model.change(data, "upsert_recipe", {"recipe_id": "demo", "rating": 4}, self.today)
         self.assertEqual(model.recipe_details(result, "demo")["ingredient_amounts"], detail["ingredient_amounts"])
 
+    def test_ingredient_product_links_independent_of_stock(self):
+        data = model.change(self.data, "set_stock", {"name": "Pasta", "quantity": 300, "unit": "g"}, self.today)
+        for key in ("fresh", "alternative"):
+            data = model.change(data, "upsert_product", {"product_id": key, "name": key}, self.today)
+        rows = [{"name": "Fresh", "quantity": 200, "unit": "g", "product_id": "fresh", "alternative_product_ids": ["alternative", "alternative", "fresh"]},
+                {"name": "Pasta", "quantity": 100, "unit": "g", "stock_name": "Pasta", "product_id": "alternative"}]
+        data = model.change(data, "upsert_recipe", {"recipe_id": "demo", "base_servings": 2, "ingredient_amounts": rows}, self.today)
+        detail = model.recipe_details(data, "demo")
+        self.assertIsNone(detail["ingredient_amounts"][0]["stock_name"])
+        self.assertEqual(detail["ingredient_amounts"][0]["product_id"], "fresh")
+        self.assertEqual(detail["ingredient_amounts"][0]["alternative_product_ids"], ["alternative"])
+        self.assertEqual(detail["ingredient_amounts"][1]["stock_name"], "Pasta")
+        self.assertEqual(model.ingredient_requirements(data["recipes"]["demo"], {"servings": 4})[0]["product_id"], "fresh")
+        self.assertEqual(data["stock"]["Pasta"]["quantity"], 300)
+        with self.assertRaises(ValueError):
+            model.change(data, "upsert_recipe", {"recipe_id": "demo", "ingredient_amounts": [{"name": "x", "product_id": "unknown"}]}, self.today)
+        with self.assertRaises(ValueError):
+            model.change(data, "upsert_recipe", {"recipe_id": "demo", "ingredient_amounts": [{"name": "x", "alternative_product_ids": ["unknown"]}]}, self.today)
+        with self.assertRaises(ValueError):
+            model.change(data, "upsert_recipe", {"recipe_id": "demo", "ingredient_amounts": [{"name": "x", "alternative_product_ids": "fresh"}]}, self.today)
+        deleted = model.change(data, "delete_product", {"product_id": "alternative"}, self.today)
+        self.assertEqual(deleted["recipes"]["demo"]["ingredient_amounts"][0]["alternative_product_ids"], [])
+        self.assertIsNone(deleted["recipes"]["demo"]["ingredient_amounts"][1]["product_id"])
+        self.assertEqual(deleted["recipes"]["demo"]["ingredient_amounts"][1]["stock_name"], "Pasta")
+        self.assertEqual(deleted["recipes"]["demo"]["ingredient_amounts"][1]["quantity"], 100)
+        removed_stock = model.change(data, "delete_stock", {"name": "Pasta", "confirm": True}, self.today)
+        self.assertEqual(removed_stock["recipes"]["demo"]["ingredient_amounts"][1]["product_id"], "alternative")
+        self.assertIsNone(removed_stock["recipes"]["demo"]["ingredient_amounts"][1]["stock_name"])
+        updated = model.change(data, "upsert_recipe", {"recipe_id": "demo", "rating": 5}, self.today)
+        self.assertEqual(updated["recipes"]["demo"]["ingredient_amounts"], data["recipes"]["demo"]["ingredient_amounts"])
+
     def test_planned_portions_scale_linked_ingredients_and_preserve_overrides(self):
         data = model.change(self.data, "set_stock", {"name": "Pasta", "quantity": 300, "unit": "g"}, self.today)
         data = model.change(data, "upsert_recipe", {"recipe_id": "demo", "base_servings": 2, "ingredient_amounts": [{"name": "Pasta", "quantity": 0.2, "unit": "kg", "stock_name": "Pasta"}, {"name": "Oil", "quantity": 1, "unit": "el", "scale": False}]}, self.today)
