@@ -55,6 +55,10 @@ class CoreActions(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(HomeAssistantError):
             await self.call("upsert_recipe", {"recipe_id": "testrecept", "dry_run": True})
 
+    async def test_missing_field_gives_readable_error(self):
+        with self.assertRaisesRegex(HomeAssistantError, "Verplicht veld ontbreekt.*name"):
+            await self.call("adjust_stock", {"delta": 1})
+
     async def test_describe_actions(self):
         listing = await self.hass.services.async_call(
             "eetplanning", "describe_actions", {}, blocking=True, return_response=True)

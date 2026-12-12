@@ -4,6 +4,16 @@ Kort verslag per werksessie: wat er gedaan is, wat getest is en wat openstaat. N
 
 Gebruikte termen: **gecommit** (staat op `main`), **CI** (geautomatiseerde tests in GitHub geslaagd), **getest in HA** (gecontroleerd in de echte Home Assistant van de eigenaar). Een release staat er alleen bij als die echt gepubliceerd is.
 
+## 12 december 2026 (vervolg) – Claude (Claude Code)
+
+**Taak 8: beschrijvingen gelijk met de code** (klaar, gecommit op `main`)
+- Dertien actiebeschrijvingen in `services.yaml` gecorrigeerd: welke velden optioneel zijn, wat de standaardwaarden zijn en welke velden met `null` gewist kunnen worden.
+- De README-actietabel bevat nu alle 37 acties. Nieuw in de tabel: `get_category_settings`, de categorieacties en de winkelprofielacties.
+- Twee kleine gedragswijzigingen:
+  - Een ontbrekend verplicht veld geeft bij elke actie de melding "Verplicht veld ontbreekt of verwijzing is onbekend: … Zie describe_actions." Voorheen was dat een kale KeyError zoals `'name'`. Bij `schedule_recipe` zonder `expected` volgt een eigen uitleg.
+  - `upsert_recipe` accepteert `notes: null` om notities te wissen. Voorheen werd dat geweigerd.
+- Tests: twee modeltests en één HA-test toegevoegd.
+
 ## 12 december 2026 – Claude (Claude Code)
 
 Werkbranch: `claude/onderhoud`. Alles hieronder is gecommit. Niets is getest in de echte Home Assistant en er is geen release gemaakt.

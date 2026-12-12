@@ -213,7 +213,7 @@ ACTIONS = {
         {"recipe_id": _text(64),
          "name": _text(500, "Required for a new recipe."),
          "category": _text(500),
-         "notes": {"type": "string", "maxLength": 500, "description": "Empty string clears the notes."},
+         "notes": {"type": ["string", "null"], "maxLength": 500, "description": "Empty string or null clears the notes."},
          "ingredients": {"type": "array", "maxItems": 100, "items": _text(500),
                          "description": "Legacy text list. Rejected when it would replace structured ingredient_amounts."},
          "preparation_minutes": _nullable(_integer(1, 1440), "Total preparation time."),

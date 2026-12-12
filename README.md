@@ -179,32 +179,41 @@ Every data-changing action in the table below accepts an optional `dry_run: true
 | Action | Payload and behavior |
 | --- | --- |
 | `get_data` | No payload. Returns the stored database as an action response. |
+| `get_category_settings` | No payload. Returns categories, home category order, store profiles, default profile and shopping links. |
 | `describe_actions` | Optional `action` (action name). Without it, returns every action name with a short description; with it, returns that action's payload as a JSON Schema (draft 2020-12) plus a minimal example. Read-only, also works before the integration is configured. |
 | `get_supermarkets` | No payload. Returns provider IDs, capabilities and enabled state. |
 | `set_supermarket` | `supermarket` (e.g. `jumbo`), `enabled` (boolean). |
-| `upsert_store_profile` | Use `profile_id` with optional `supermarket` (enabled ID, or null to unlink). Omission preserves the link. |
+| `upsert_store_profile` | `profile_id` (omit, null or empty for a new profile), `name`, optional `duplicate_from`, `supermarket` (enabled ID, or null to unlink; omission preserves the link), `category_order`, `overrides` (replaces the complete map). |
 | `lookup_product` | `product_url` for new items. For an existing item pass `product_id` and, if it lacks a URL, also `product_url`. Response includes `product`, `changes`, `matches`, the negotiated `http_version` and a `preview_id` only if applicable. |
 | `import_product` | `preview_id` from a new-product lookup, optional `category_id`, `include_price` (default false). Returns `product_id` and `applied` fields. |
 | `refresh_product` | `preview_id` and the same `product_id` from an existing-product lookup, optional `include_price` (default false). Returns `product_id` and `applied` fields. |
 | `get_recipe` | `recipe_id`. Returns recipe details and recent registration history. |
-| `upsert_recipe` | `recipe_id`, `name` for new recipes; optional `category`, `ingredients` (legacy list of strings), `base_servings` (1–100 or null), `ingredient_amounts` (list of objects with name, quantity or null, unit or null, scale boolean, optional stock_name, optional product_id, optional alternative_product_ids), `instructions` (ordered list of strings), `rating` (1–5 or null), `recipe_url` (HTTP(S) or null), `stock_items` (exact product names), `notes`. Unspecified existing fields are retained. |
-| `set_plan` | `entries`: up to 31 objects with `date` (YYYY-MM-DD) and `recipe_id` or `label`. Recipe entries may include `thaw_items`, `pantry_items`, `stock_amounts`, `thaw_stock` and `shopping_items`. Only supplied dates are updated; completed dates cannot be changed. |
-| `schedule_recipe` | `date`, `recipe_id`, `expected` (current plan identity or null), optional `servings`, `planned_freezer_portions`, `expected_portions` (previous portion settings), `replace: true` to replace an existing meal. Prevents stale or unsafe changes. |
+| `upsert_recipe` | `recipe_id`, `name` for new recipes; optional `category`, `ingredients` (legacy list of strings), `base_servings` (1–100 or null), `preparation_minutes` (1–1440 or null), `stock_amounts` (article name → proposed quantity), `notes` (empty or null clears), `ingredient_amounts` (list of objects with name, quantity or null, unit or null, scale boolean, optional stock_name, optional product_id, optional alternative_product_ids), `instructions` (ordered list of strings), `rating` (1–5 or null), `recipe_url` (HTTP(S) or null), `stock_items` (exact product names), `notes`. Unspecified existing fields are retained. |
+| `set_plan` | `entries`: up to 31 objects with `date` (YYYY-MM-DD) and `recipe_id` or `label`. Recipe entries may include `from_freezer`, `servings`, `planned_freezer_portions`, `thaw_items`, `pantry_items`, `stock_amounts`, `thaw_stock` and `shopping_items`. Only supplied dates are updated; completed dates cannot be changed. |
+| `schedule_recipe` | `date`, `recipe_id`, `expected` (required: current plan identity, or null for an empty date), optional `from_freezer`, `stock_amounts`, `expected_stock_amounts`, `servings`, `planned_freezer_portions`, `expected_portions` (previous portion settings), `replace: true` to replace an existing meal. Prevents stale or unsafe changes. |
 | `swap_plan` | `first_date`, `second_date`, optional `expected_first` and `expected_second` (plan identities or null). Swaps complete entries without modifying inventory; only unstarted, unfinished dates from today onward. |
-| `finish_meal` | `date` (defaults to today), `recipe_id`, optional `rating`, `portions` (0–100, default 0). Requires a matching meal. |
-| `set_prep_task` | `date`, `recipe_id`, `kind` (thaw_items or pantry_items), `item`, `done` (boolean). Today's unfinished meal only. |
-| `set_stock` | `name`, optional `new_name` (rename without merging), and stock fields from the table above. Omitted fields retain their existing values. Use product actions for specific product metadata. |
+| `finish_meal` | `recipe_id`, optional `date` (defaults to today), `rating`, `portions` (0–100; defaults to the planned `planned_freezer_portions`), `freezer_note`, `stock_usage` (confirmed deductions; today's meal only). Requires a matching meal; a date can only be completed once. |
+| `set_prep_task` | `recipe_id`, `kind` (thaw_items or pantry_items), `item`, `done` (boolean), optional `date` (defaults to today; must be today). Today's unfinished meal only. |
+| `set_stock` | `name`, optional `new_name` (rename without merging), and stock fields from the table above, plus `storage_location` and `category_id` (takes precedence over `category`). Only `brand`, `product_text`, `product_url`, `ean`, `package_price`, `portion_size` and `target_quantity` can be cleared with null. Omitted fields retain their existing values. Use product actions for specific product metadata. |
 | `upsert_product` | `product_id`, `name` for new entries; optional product fields and `receipt_aliases`, `stock_name` (existing article or null), `stock_quantity_per_package`. No inventory changes. |
 | `delete_product` | `product_id`, optional `expected_name`. Deletes a specific product, not inventory. |
 | `delete_stock` | `name`, `confirm: true`, optional `expected_quantity`, `expected_unit`. Removes stock article, unlinks products and inventory references. |
 | `add_product_to_stock` | `product_id`, `stock_name`, optional `unit`, optional `stock_quantity_per_package`. Links to an existing article or creates one with unknown quantity. |
 | `adjust_stock` | `name`, and one of `delta` (signed stock quantity), `steps` (signed integer) or `packages` (signed integer) or `portions` (signed integer; requires portion size). Requires known stock and cannot result in negative quantities. Optional `undo_id`. |
-| `record_stock_use` | `date`, `recipe_id`, `name`, `mode` (use or empty), optional `amount` (defaults to product step), optional `undo_id`. Today's unfinished meal only; repeated use of the same product is rejected. |
+| `record_stock_use` | `recipe_id`, `name`, `mode` (use or empty), optional `date` (defaults to today; must be today), `amount` (defaults to product step), `undo_id`. Today's unfinished meal only; repeated use of the same product is rejected. |
 | `add_freezer` | `recipe_id`, `portions` (1–100), optional `frozen_on` and `batch_id`. |
-| `set_freezer_note` | `batch_id`, `note` (up to 500 characters or null to clear). Updates batch-specific text only. |
+| `set_freezer_note` | `batch_id`, optional `note` (up to 500 characters; null, empty or omitted clears it). Updates batch-specific text only. |
 | `consume_freezer` | `batch_id`, optional `portions` (default 1), optional `undo_id`. |
 | `undo_inventory` | `undo_id` from a successful adjust_stock, record_stock_use or consume_freezer action. An action can only be undone once. |
 | `set_preferences` | `preferences`: object merged at the top level. |
+| `upsert_category` | `category_id` (omit, null or empty for a new category), `name` (unique), `icon` (MDI slug, optional `mdi:` prefix), `color` (#RRGGBB). |
+| `delete_category` | `category_id`, `replacement_category_id` when the category is in use. At least one category remains. |
+| `set_category_order` | `category_order`: every category ID exactly once (home order). |
+| `delete_store_profile` | `profile_id`, `replacement_profile_id` when deleting the default profile while others exist. |
+| `set_default_store_profile` | `profile_id`. |
+| `set_shopping_category` | `name` (exact shopping summary), optional `category_id` (null or omitted clears). |
+| `set_shopping_item_link` | `uid`, `summary` (required unless both links are null), optional `product_id` and `stock_name`. Both null clears the link. Does not change the to-do list. |
+| `set_store_override` | `profile_id`, `target` (`product:<id>`, `stock:<name>` or `name:<text>`), optional `category_id` and `position` (lower first; 1000000 last). Both null removes the override; omitted fields keep their values. |
 
 Stock quantities, minimums and conversion factors support up to three decimal places, with a maximum of 1,000,000 stock units. Steps and pack/content factors must be positive. Reference prices support two decimal places. Set a unique undo ID when an API client needs to reverse an action.
 

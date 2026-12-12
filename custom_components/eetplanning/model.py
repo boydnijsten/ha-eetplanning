@@ -1051,7 +1051,7 @@ def change(current, operation, p, today):
         for field in ("name", "category", "notes"):
             if field in p:
                 value = p[field]
-                r[field] = "" if field == "notes" and value == "" else string(value)
+                r[field] = "" if field == "notes" and value in ("", None) else string(value)
         if "name" not in r:
             raise ValueError("A recipe needs a name")
         if "ingredients" in p:
@@ -1172,6 +1172,8 @@ def change(current, operation, p, today):
         if rid not in data["recipes"]:
             raise ValueError("Unknown recipe")
         previous = data["plan"].get(when)
+        if "expected" not in p:
+            raise ValueError("Geef expected mee: de huidige plan_identity van deze datum, of null voor een lege dag.")
         if p["expected"] != plan_identity(previous):
             raise ValueError("Planning changed; review the date again")
         same = bool(previous and previous.get("recipe_id") == rid)

@@ -44,7 +44,9 @@ Er zijn nog geen actieve gebruikers. Een release (ook v0.5.0) komt er alleen als
 
 **Klaar als:** elke actie uit `OPS` een `dry_run` ondersteunt, een test bewijst dat de opslag ongewijzigd blijft, en de eetplanningchat er via MCP mee kan testen.
 
-### 8. [ ] Beschrijvingen in `services.yaml` en README gelijktrekken met de code
+### 8. [x] Beschrijvingen in `services.yaml` en README gelijktrekken met de code
+
+*Stand 12 dec: klaar. Dertien beschrijvingen in `services.yaml` en de README-tabel aangepast; de tabel bevat nu alle 37 acties. `schedule_recipe` zonder `expected` geeft een Nederlandse uitleg, en een ontbrekend verplicht veld bij welke actie dan ook geeft "Verplicht veld ontbreekt …" in plaats van een kale KeyError. `upsert_recipe` accepteert nu ook `notes: null` om notities te wissen.*
 
 Bij het maken van de schema's (taak 6) bleek de tekst op een aantal plekken af te wijken van wat de code doet. De schema's in `api_schema.py` volgen de code. Pas de lopende tekst aan, of overleg als het gedrag zelf onlogisch is:
 

@@ -19,7 +19,7 @@ get_recipe:
         object:
 upsert_recipe:
   name: Save recipe
-  description: "Payload: recipe_id, name, category, ingredients (legacy list of strings), base_servings (1–100 or null), preparation_minutes (1–1440 or null; total preparation time), ingredient_amounts (list of objects with name, quantity or null, unit or null, scale boolean, optional stock_name, optional product_id (existing library product ID or null, independent of stock_name), optional alternative_product_ids (list of up to 30 existing product IDs); quantities refer to base_servings and regenerate ingredient text), instructions (ordered list of preparation steps), rating (1–5 or null), recipe_url (optional HTTP(S) link or null), stock_items (list of exact stock product names), stock_amounts (object mapping article names to proposed quantities), notes. Existing unspecified fields are retained. Optional dry_run: true (call with return_response) validates the payload and returns the change summary without saving anything. With return_response, a normal call returns the same summary of changed sections and keys. Full payload schema: describe_actions."
+  description: "Payload: recipe_id, name (required for new recipes), optional category, ingredients (legacy list of strings), base_servings (1–100 or null), preparation_minutes (1–1440 or null; total preparation time), ingredient_amounts (list of objects with name, quantity or null, unit or null, scale boolean, optional stock_name, optional product_id (existing library product ID or null, independent of stock_name), optional alternative_product_ids (list of up to 30 existing product IDs); quantities refer to base_servings and regenerate ingredient text), instructions (ordered list of preparation steps), rating (1–5 or null), recipe_url (optional HTTP(S) link or null), stock_items (list of exact stock product names), stock_amounts (object mapping article names to proposed quantities), notes (empty or null clears). Existing unspecified fields are retained. Optional dry_run: true (call with return_response) validates the payload and returns the change summary without saving anything. With return_response, a normal call returns the same summary of changed sections and keys. Full payload schema: describe_actions."
   fields:
     payload:
       required: true
@@ -27,7 +27,7 @@ upsert_recipe:
         object:
 set_plan:
   name: Set meal plan
-  description: "Payload: entries list of objects with date and recipe_id, or date and label for eating elsewhere. Optional servings (people eating), planned_freezer_portions (extra portions to cook), shopping_items (exact shopping list names required for this meal), thaw_items and pantry_items lists, stock_amounts (object mapping article names to quantities), thaw_stock (object keyed by thaw item with name, amount and optional unit) per recipe day. Completed dates cannot be changed. Optional dry_run: true (call with return_response) validates the payload and returns the change summary without saving anything. With return_response, a normal call returns the same summary of changed sections and keys. Full payload schema: describe_actions."
+  description: "Payload: entries list of objects with date and recipe_id, or date and label for eating elsewhere. Optional per recipe day: from_freezer (boolean; plan a prepared freezer meal), servings (people eating), planned_freezer_portions (extra portions to cook), shopping_items (exact shopping list names required for this meal), thaw_items and pantry_items lists, stock_amounts (object mapping article names to quantities), thaw_stock (object keyed by thaw item with name, amount and optional unit). Completed dates cannot be changed. Optional dry_run: true (call with return_response) validates the payload and returns the change summary without saving anything. With return_response, a normal call returns the same summary of changed sections and keys. Full payload schema: describe_actions."
   fields:
     payload:
       required: true
@@ -35,7 +35,7 @@ set_plan:
         object:
 schedule_recipe:
   name: Schedule a recipe
-  description: "Payload: date, recipe_id, expected (current plan_identity object or null for empty date), optional from_freezer (boolean), stock_amounts (additional/day-specific stock quantities), expected_stock_amounts (previous day quantities), servings, planned_freezer_portions, expected_portions (previous servings and planned_freezer_portions object), replace (true to explicitly replace a different existing meal). Only unfinished dates from today onwards; blocks started meals and concurrent changes. No stock or shopping mutations. Optional dry_run: true (call with return_response) validates the payload and returns the change summary without saving anything. With return_response, a normal call returns the same summary of changed sections and keys. Full payload schema: describe_actions."
+  description: "Payload: date, recipe_id, expected (required: current plan_identity object of that date, or null for an empty date), optional from_freezer (boolean), stock_amounts (additional/day-specific stock quantities), expected_stock_amounts (previous day quantities), servings, planned_freezer_portions, expected_portions (previous servings and planned_freezer_portions object), replace (true to explicitly replace a different existing meal). Only unfinished dates from today onwards; blocks started meals and concurrent changes. No stock or shopping mutations. Optional dry_run: true (call with return_response) validates the payload and returns the change summary without saving anything. With return_response, a normal call returns the same summary of changed sections and keys. Full payload schema: describe_actions."
   fields:
     payload:
       required: true
@@ -51,7 +51,7 @@ swap_plan:
         object:
 finish_meal:
   name: Finish meal
-  description: "Payload: date, recipe_id (required; meals without recipes need no registration), optional rating, portions (0–100), freezer_note (optional batch-specific text), stock_usage (list of confirmed deductions with name, amount and optional expected object with quantity and unit). Atomic; already recorded items cannot be deducted twice. A date can only be completed once. Optional dry_run: true (call with return_response) validates the payload and returns the change summary without saving anything. With return_response, a normal call returns the same summary of changed sections and keys. Full payload schema: describe_actions."
+  description: "Payload: recipe_id (required; meals without recipes need no registration), optional date (defaults to today), rating, portions (0–100; defaults to the planned planned_freezer_portions), freezer_note (optional batch-specific text), stock_usage (list of confirmed deductions with name, amount and optional expected object with quantity and unit; only for today's meal). Atomic; already recorded items cannot be deducted twice. A date can only be completed once. Optional dry_run: true (call with return_response) validates the payload and returns the change summary without saving anything. With return_response, a normal call returns the same summary of changed sections and keys. Full payload schema: describe_actions."
   fields:
     payload:
       required: true
@@ -67,7 +67,7 @@ add_freezer:
         object:
 set_freezer_note:
   name: Set freezer batch note
-  description: "Payload: batch_id, note (up to 500 characters, null or empty to clear). Does not change the recipe, history or quantity. Optional dry_run: true (call with return_response) validates the payload and returns the change summary without saving anything. With return_response, a normal call returns the same summary of changed sections and keys. Full payload schema: describe_actions."
+  description: "Payload: batch_id, optional note (up to 500 characters; null, empty or omitted clears it). Does not change the recipe, history or quantity. Optional dry_run: true (call with return_response) validates the payload and returns the change summary without saving anything. With return_response, a normal call returns the same summary of changed sections and keys. Full payload schema: describe_actions."
   fields:
     payload:
       required: true
@@ -91,7 +91,7 @@ set_preferences:
         object:
 set_prep_task:
   name: Check preparation task
-  description: "Payload: date, recipe_id, kind (thaw_items or pantry_items), item, done (boolean). Explicitly linked thaw tasks deduct stock on check and safely restore it on uncheck. Optional dry_run: true (call with return_response) validates the payload and returns the change summary without saving anything. With return_response, a normal call returns the same summary of changed sections and keys. Full payload schema: describe_actions."
+  description: "Payload: recipe_id, kind (thaw_items or pantry_items), item, done (boolean), optional date (defaults to today; must be today). Explicitly linked thaw tasks deduct stock on check and safely restore it on uncheck. Optional dry_run: true (call with return_response) validates the payload and returns the change summary without saving anything. With return_response, a normal call returns the same summary of changed sections and keys. Full payload schema: describe_actions."
   fields:
     payload:
       required: true
@@ -99,7 +99,7 @@ set_prep_task:
         object:
 set_stock:
   name: Set pantry quantity
-  description: "Payload: name, optional new_name (rename without merging), quantity (number 0–1000000 or null if unknown; up to three decimal places, optional for metadata-only changes), optional storage_location (Kelder, Keuken, Koelkast, Vriezer or null), expected_quantity and expected_unit (optional count conflict checks), unit, minimum, target_quantity (number or null), minimum_locked (boolean policy flag), category, step, package_size, package_unit, package_price (EUR or null), comparison_size, comparison_unit, comparison_group, portion_size (optional positive quantity or null), display_mode (stock, packages, portions, comparison), brand, product_text, product_url (HTTP(S)), ean (8, 12, 13 or 14 digits as string). Optional product metadata can be cleared with null. Quantities allow three decimal places. Absolute counted quantity. Optional dry_run: true (call with return_response) validates the payload and returns the change summary without saving anything. With return_response, a normal call returns the same summary of changed sections and keys. Full payload schema: describe_actions."
+  description: "Payload: name, optional new_name (rename without merging), quantity (number 0–1000000 or null if unknown; up to three decimal places, optional for metadata-only changes), optional storage_location (Kelder, Keuken, Koelkast, Vriezer or null), expected_quantity and expected_unit (optional count conflict checks), unit, minimum, target_quantity (number or null), minimum_locked (boolean policy flag), category or category_id (existing ID; takes precedence over category), step, package_size, package_unit, package_price (EUR or null), comparison_size, comparison_unit, comparison_group, portion_size (optional positive quantity or null), display_mode (stock, packages, portions, comparison), brand, product_text, product_url (HTTP(S)), ean (8, 12, 13 or 14 digits as string). Only brand, product_text, product_url, ean, package_price, portion_size and target_quantity can be cleared with null; other fields reject null. Legacy status accepts unknown or out only. Absolute counted quantity. Optional dry_run: true (call with return_response) validates the payload and returns the change summary without saving anything. With return_response, a normal call returns the same summary of changed sections and keys. Full payload schema: describe_actions."
   fields:
     payload:
       required: true
@@ -115,7 +115,7 @@ adjust_stock:
         object:
 record_stock_use:
   name: Record meal stock usage
-  description: "Payload: date, recipe_id, name, mode (use or empty), optional amount (defaults to product step), optional undo_id. Once per product per meal. Does not automatically modify shopping list. Optional dry_run: true (call with return_response) validates the payload and returns the change summary without saving anything. With return_response, a normal call returns the same summary of changed sections and keys. Full payload schema: describe_actions."
+  description: "Payload: recipe_id, name, mode (use or empty), optional date (defaults to today; must be today), amount (defaults to product step), undo_id. Once per product per meal. Does not automatically modify shopping list. Optional dry_run: true (call with return_response) validates the payload and returns the change summary without saving anything. With return_response, a normal call returns the same summary of changed sections and keys. Full payload schema: describe_actions."
   fields:
     payload:
       required: true
@@ -132,7 +132,7 @@ undo_inventory:
 
 upsert_product:
   name: Save product library entry
-  description: "Payload: product_id (stable unique string), name (required for new entry), optional stock_name (existing stock article or null), stock_quantity_per_package (positive quantity in linked stock unit or null), category, brand, product_text, product_url, image_url (optional direct HTTPS image URL or null), ean, unit, package_size, package_unit, package_price, comparison_size, comparison_unit, comparison_group, receipt_aliases (list of strings), receipt_size_text, receipt_reference_price. Omitted fields retained. Does not change stock counts. Optional dry_run: true (call with return_response) validates the payload and returns the change summary without saving anything. With return_response, a normal call returns the same summary of changed sections and keys. Full payload schema: describe_actions."
+  description: "Payload: product_id (stable unique string), name (required for new entry), optional stock_name (existing stock article or null), stock_quantity_per_package (positive quantity in linked stock unit or null), category or category_id (existing ID; takes precedence over category), brand, product_text, product_url, image_url (optional direct HTTPS image URL or null), ean, unit, package_size, package_unit, package_price, comparison_size, comparison_unit, comparison_group, receipt_aliases (list of strings), receipt_size_text, receipt_reference_price. Omitted fields retained. Does not change stock counts. Optional dry_run: true (call with return_response) validates the payload and returns the change summary without saving anything. With return_response, a normal call returns the same summary of changed sections and keys. Full payload schema: describe_actions."
   fields:
     payload:
       required: true
@@ -179,7 +179,7 @@ get_category_settings:
 
 upsert_category:
   name: upsert category
-  description: "Payload: category_id (optional for new), name, icon (MDI slug), color (#RRGGBB). Stable ID; unique name. Optional dry_run: true (call with return_response) validates the payload and returns the change summary without saving anything. With return_response, a normal call returns the same summary of changed sections and keys. Full payload schema: describe_actions."
+  description: "Payload: category_id (existing ID; omit, null or empty to create a new one), name, icon (MDI slug, optional mdi: prefix), color (#RRGGBB). Stable ID; unique name. Optional dry_run: true (call with return_response) validates the payload and returns the change summary without saving anything. With return_response, a normal call returns the same summary of changed sections and keys. Full payload schema: describe_actions."
   fields:
     payload:
       required: true
@@ -206,7 +206,7 @@ set_category_order:
 
 upsert_store_profile:
   name: upsert store profile
-  description: "Payload: profile_id (optional for new), name, optional duplicate_from, supermarket (enabled provider ID or null to unlink), category_order (category IDs), overrides (object: product:ID, stock:NAME or name:NAME -> category_id and/or position integer; lower first; 1000000 last). Omitted fields retained; overrides replaces complete map. Optional dry_run: true (call with return_response) validates the payload and returns the change summary without saving anything. With return_response, a normal call returns the same summary of changed sections and keys. Full payload schema: describe_actions."
+  description: "Payload: profile_id (existing ID; omit, null or empty to create a new one), name, optional duplicate_from, supermarket (enabled provider ID or null to unlink), category_order (category IDs), overrides (object: product:ID, stock:NAME or name:NAME -> category_id and/or position integer; lower first; 1000000 last). Omitted fields retained; overrides replaces complete map. Optional dry_run: true (call with return_response) validates the payload and returns the change summary without saving anything. With return_response, a normal call returns the same summary of changed sections and keys. Full payload schema: describe_actions."
   fields:
     payload:
       required: true
@@ -233,7 +233,7 @@ set_default_store_profile:
 
 set_shopping_category:
   name: set shopping category
-  description: "Payload: name (exact shopping summary), category_id (existing ID or null to clear). Optional dry_run: true (call with return_response) validates the payload and returns the change summary without saving anything. With return_response, a normal call returns the same summary of changed sections and keys. Full payload schema: describe_actions."
+  description: "Payload: name (exact shopping summary), optional category_id (existing ID; null or omitted clears the assignment). Optional dry_run: true (call with return_response) validates the payload and returns the change summary without saving anything. With return_response, a normal call returns the same summary of changed sections and keys. Full payload schema: describe_actions."
   fields:
     payload:
       required: true
@@ -242,7 +242,7 @@ set_shopping_category:
 
 set_shopping_item_link:
   name: set shopping item link
-  description: "Payload: uid, summary (exact current summary), optional product_id and stock_name. Both null clears link. Does not mutate todo. Optional dry_run: true (call with return_response) validates the payload and returns the change summary without saving anything. With return_response, a normal call returns the same summary of changed sections and keys. Full payload schema: describe_actions."
+  description: "Payload: uid, summary (exact current summary; required unless both links are null), optional product_id and stock_name. Both null clears the link. Does not mutate todo. Optional dry_run: true (call with return_response) validates the payload and returns the change summary without saving anything. With return_response, a normal call returns the same summary of changed sections and keys. Full payload schema: describe_actions."
   fields:
     payload:
       required: true

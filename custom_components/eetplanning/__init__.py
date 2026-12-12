@@ -11,6 +11,13 @@ from .supermarkets.services import register as register_supermarkets
 from .model import recipe_details, CATEGORY_OPS, category_settings
 from .api_schema import describe
 
+
+def api_error(err):
+    """Turn a validation error into a readable action error."""
+    if isinstance(err, KeyError):
+        return HomeAssistantError(f"Verplicht veld ontbreekt of verwijzing is onbekend: {err.args[0] if err.args else err}. Zie describe_actions.")
+    return HomeAssistantError(str(err))
+
 OPS = ("upsert_recipe", "set_plan", "schedule_recipe", "take_planned_freezer", "swap_plan", "finish_meal", "add_freezer", "set_freezer_note", "consume_freezer", "set_preferences", "set_prep_task", "set_stock", "adjust_stock", "record_stock_use", "undo_inventory", "upsert_product", "add_product_to_stock", "delete_product", "delete_stock") + CATEGORY_OPS
 
 
@@ -53,7 +60,7 @@ async def async_setup(hass, config):
         try:
             return recipe_details(db.get_data(), call.data["payload"]["recipe_id"])
         except (ValueError, KeyError, TypeError) as err:
-            raise HomeAssistantError(str(err)) from err
+            raise api_error(err) from err
 
     async def describe_actions(call):
         # Static schemas only: works before the integration is configured.
@@ -76,7 +83,7 @@ async def async_setup(hass, config):
         try:
             summary = await db.mutate(call.service, payload, dry_run)
         except (ValueError, KeyError, TypeError) as err:
-            raise HomeAssistantError(str(err)) from err
+            raise api_error(err) from err
         return summary if call.return_response else None
 
     hass.services.async_register(DOMAIN, "get_data", get_data,

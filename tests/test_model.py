@@ -747,5 +747,20 @@ class DescribeChangeTests(unittest.TestCase):
         self.assertEqual(model.describe_change({"x": [1]}, {"x": [1, 2]}), {"x": {"before": [1], "after": [1, 2]}})
 
 
+class ValidationMessageTests(unittest.TestCase):
+    def setUp(self):
+        self.today = "2026-01-31"
+        self.data = model.change(model.migrate(model.empty()), "upsert_recipe",
+                                 {"recipe_id": "testrecept", "name": "Testrecept", "notes": "Notitie"}, self.today)
+
+    def test_recipe_notes_can_be_cleared_with_null(self):
+        data = model.change(self.data, "upsert_recipe", {"recipe_id": "testrecept", "notes": None}, self.today)
+        self.assertEqual(data["recipes"]["testrecept"]["notes"], "")
+
+    def test_schedule_recipe_without_expected_explains_itself(self):
+        with self.assertRaisesRegex(ValueError, "expected"):
+            model.change(self.data, "schedule_recipe", {"date": self.today, "recipe_id": "testrecept"}, self.today)
+
+
 if __name__ == "__main__":
     unittest.main()
