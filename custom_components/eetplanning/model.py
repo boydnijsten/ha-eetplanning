@@ -278,6 +278,11 @@ def update_product(data, p):
             product[field] = None if v is None else stock_number(v, 0, 100000, 2)
     if "product_url" in p:
         product["product_url"] = recipe_url(p["product_url"])
+    if "image_url" in p:
+        image = recipe_url(p["image_url"])
+        if image is not None and urlsplit(image).scheme != "https":
+            raise ValueError("Product image URL must use HTTPS")
+        product["image_url"] = image
     if "ean" in p:
         v = p["ean"]
         if v is None or v == "":

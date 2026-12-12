@@ -514,18 +514,16 @@ class EetplanningCard extends HTMLElement {
     else if(!(t.stock_items||[]).length)results.append(this.node("div","Geen gekoppelde voorraadartikelen. Voeg hieronder zelf gebruikte artikelen toe.","small warn"));
         this.renderMealUsage(results,t,a);
         if(t.rating==null) {
-          results.append(this.node("div","Beoordeling (optioneel)","small"));
-          const options=this.node("div",undefined,"rating-options");
-          for(let i=1;i<=5;i++) {
-            const selected=i===this.rating;
-            const b=this.button("",()=>{this.rating=selected?null:i;this.render();},false,"rating-option"+(selected?" selected":""));
-            b.setAttribute("aria-label",i+" sterren: "+EETPLANNING_RATING_LABELS[i]);
-            b.setAttribute("aria-pressed",String(selected));
-            b.append(this.node("span","★".repeat(i)+"☆".repeat(5-i),"rating-stars"),
-              this.node("span",EETPLANNING_RATING_LABELS[i],"rating-label"));
-            options.append(b);
+          const line=this.node("div",undefined,"rating-compact-row"),label=this.node("div",undefined,"rating-compact-label");
+          label.append(this.node("span","Beoordeling"),this.node("span",this.rating?EETPLANNING_RATING_LABELS[this.rating]:"Optioneel","small"));
+          const options=this.node("div",undefined,"rating-compact-stars");
+          options.setAttribute("role","group");options.setAttribute("aria-label","Beoordeling");
+          for(let i=1;i<=5;i++){
+            const selected=i===this.rating,filled=i<=(this.rating||0);
+            const b=this.button(filled?"★":"☆",()=>{this.rating=selected?null:i;this.render();},false,"rating-star"+(filled?" filled":"")+(selected?" selected":""));
+            b.setAttribute("aria-label",i+" sterren: "+EETPLANNING_RATING_LABELS[i]);b.setAttribute("aria-pressed",String(selected));b.title=EETPLANNING_RATING_LABELS[i];options.append(b);
           }
-          results.append(options);
+          line.append(label,options);results.append(line);
         }
         const row=this.node("div",undefined,"row");
         row.append(this.node("span","Invriezen"),this.node("span",undefined,"spacer"),
@@ -1225,7 +1223,7 @@ class EetplanningCard extends HTMLElement {
       stock_quantity_per_package:record.stock_quantity_per_package??"",unit:record.unit||"",package_unit:record.package_unit||"",
       package_size:record.package_size??"",package_price:record.package_price??"",comparison_unit:record.comparison_unit||"",
       comparison_size:record.comparison_size??"",comparison_group:record.comparison_group||"",brand:record.brand||"",
-      product_text:record.product_text||"",product_url:record.product_url||"",ean:record.ean||"",
+      product_text:record.product_text||"",product_url:record.product_url||"",image_url:record.image_url||"",ean:record.ean||"",
       receipt_aliases:(record.receipt_aliases||[]).join("\n"),receipt_size_text:record.receipt_size_text||"",
       receipt_reference_price:record.receipt_reference_price??""};
     this.error="";this.render();
@@ -1254,7 +1252,7 @@ class EetplanningCard extends HTMLElement {
     const e=this.productEditor;if(!e||this.busy)return;
     const payload={product_id:e.product_id,name:e.name.trim(),stock_name:e.stock_name||null,
       receipt_aliases:e.receipt_aliases.split("\n").map(v=>v.trim()).filter(Boolean)};
-    for(const k of ["category","unit","package_unit","comparison_unit","comparison_group","brand","product_text","product_url","ean","receipt_size_text"])payload[k]=e[k].trim()||null;
+    for(const k of ["category","unit","package_unit","comparison_unit","comparison_group","brand","product_text","product_url","image_url","ean","receipt_size_text"])payload[k]=e[k].trim()||null;
     for(const k of ["stock_quantity_per_package","package_size","package_price","comparison_size","receipt_reference_price"]) {
       payload[k]=String(e[k]).trim()===""?null:Number(e[k]);
       if(payload[k]!==null&&!Number.isFinite(payload[k])){this.error="Controleer de getallen";this.render();return;}
@@ -1291,6 +1289,7 @@ class EetplanningCard extends HTMLElement {
       field("comparison_group","Vergelijkingsgroep",{wide:true});
       field("product_text","Productomschrijving",{wide:true,multiline:true,maxLength:1000});
       field("product_url","Productlink",{wide:true,type:"url",maxLength:2048});
+      field("image_url","Productfoto (HTTPS-afbeeldingslink)",{wide:true,type:"url",maxLength:2048,help:"Directe link naar de productfoto, bijvoorbeeld van Jumbo. Geen productpagina."});
       field("ean","EAN / GTIN",{maxLength:14});
       field("receipt_aliases","Kassabonbenamingen (één per regel)",{wide:true,multiline:true,maxLength:20000});
       field("receipt_size_text","Inhoud op kassabon / referentie",{wide:true,help:"Kan voorlopig of onbekend zijn."});
@@ -1742,6 +1741,13 @@ class EetplanningCard extends HTMLElement {
       .nav button{flex:1;min-width:0;padding:4px;font-size:12px;background:transparent;color:var(--secondary-text-color)}
       .nav button.active{background:var(--ha-card-background,var(--card-background-color));color:var(--primary-text-color);font-weight:600;box-shadow:0 1px 3px #00000012}
       .primary{background:color-mix(in srgb,var(--primary-color) 15%,var(--card-background-color));color:var(--primary-text-color);font-weight:600}
+      .rating-compact-row{display:flex;align-items:center;justify-content:space-between;gap:6px;margin:6px 0;min-width:0}
+      .rating-compact-label{flex:1;min-width:0;display:flex;flex-direction:column;font-size:13px;font-weight:600;line-height:1.25}
+      .rating-compact-label .small{font-weight:400;line-height:1.2}
+      .rating-compact-stars{display:flex;gap:2px;flex-shrink:0}
+      .rating-star{padding:0;width:38px;min-height:44px;background:transparent;font-size:26px;line-height:1;color:var(--secondary-text-color);border-radius:8px}
+      .rating-star.filled{color:var(--state-icon-active-color,#e4a126)}.rating-star.selected{background:color-mix(in srgb,var(--primary-color) 12%,var(--card-background-color))}
+      @media(max-width:370px){.rating-star{width:30px;font-size:23px}.rating-compact-stars{gap:0}}
       .rating-options{display:flex;flex-direction:column;gap:4px;margin:6px 0}
       .rating-option{display:flex;align-items:center;text-align:left;gap:10px;width:100%;padding:6px 10px;background:var(--secondary-background-color)}
       .rating-option.selected{background:color-mix(in srgb,var(--primary-color) 12%,var(--card-background-color));box-shadow:inset 0 0 0 1px var(--primary-color)}
@@ -2045,6 +2051,10 @@ class EetplanningRecipesCard extends EetplanningCard {
   getCardSize(){return 5;}
   getGridOptions(){return {columns:"full",rows:"auto"};}
 }
+function safeProductImage(value){
+  if(typeof value!=="string"||!value)return null;
+  try{const u=new URL(value);return u.protocol==="https:"&&!u.username&&!u.password?u.href:null;}catch{return null;}
+}
 function shoppingProductReference(item,stock={},products={}){
   const norm=v=>String(v||"").trim().toLocaleLowerCase("nl").replace(/\s+/g," ");
   const money=v=>typeof v==="number"&&Number.isFinite(v)&&v>=0?v:null;
@@ -2071,13 +2081,16 @@ function shoppingProductReference(item,stock={},products={}){
     const displayName=p.product_text||p.name||"";
     const brand=p.brand&&!norm(displayName).includes(norm(p.brand))?p.brand:"";
     const details=[brand,displayName,size&&!norm(displayName).includes(norm(size))?size:""].filter(Boolean).join(" · ");
-    return {details,price:price??receipt,source:price!=null?"reference":receipt!=null?"receipt":null};
+    return {details,price:price??receipt,source:price!=null?"reference":receipt!=null?"receipt":null,imageUrl:safeProductImage(p.image_url)};
   };
   if(candidates.length){
     const refs=candidates.map(reference);
     // Duplicate library records may describe the same item. Only collapse equivalent references.
     const distinct=new Set(refs.map(r=>JSON.stringify([norm(r.details),r.price,r.source])));
-    if(distinct.size===1)return refs[0];
+    if(distinct.size===1){
+      const images=[...new Set(refs.map(r=>r.imageUrl).filter(Boolean))];
+      return {...refs[0],imageUrl:images.length===1?images[0]:null};
+    }
     return null;
   }
   if(!specific&&article&&linked.length===0){
@@ -2237,6 +2250,7 @@ class EetplanningShoppingCard extends HTMLElement {
       .group.categorized .item ha-icon{color:var(--cat)}
       .item{display:flex;align-items:center;gap:12px;text-align:left;width:100%;min-height:56px;background:var(--secondary-background-color)}
       .item ha-icon{--mdc-icon-size:26px;flex-shrink:0;color:var(--primary-color)}.item-text{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px;overflow-wrap:anywhere}.item-price{flex-shrink:0;display:flex;flex-direction:column;align-items:flex-end;gap:2px;white-space:nowrap;font-variant-numeric:tabular-nums}.item-price strong{font-size:15px;font-weight:650}.item-price small{font-size:10px;color:var(--secondary-text-color)}
+      .shopping-product-photo{width:48px;height:48px;flex:0 0 48px;object-fit:contain;background:#fff;border-radius:6px}
       .name{font-size:16px;font-weight:550;line-height:1.35}.note{font-size:12px;color:var(--secondary-text-color);line-height:1.35;white-space:pre-line}
       .done .name{text-decoration:line-through;color:var(--secondary-text-color)}.done{min-height:48px}.done-toggle{display:flex;align-items:center;justify-content:space-between;width:100%}
       .error{color:var(--error-color,#d44343);font-size:13px}.refresh{min-width:44px}.controls button{flex:1}
@@ -2268,6 +2282,10 @@ class EetplanningShoppingCard extends HTMLElement {
       const note=String(item.description||"").split(/\r?\n/).filter(l=>!/^Eetplanning-ID: [a-f0-9]{32}$/.test(l)&&!/^Groep:\s*/i.test(l)&&l!=="Vaste boodschappen").join("\n").trim();
       const metadata=states[c.entity]?.attributes||{};
       const reference=shoppingProductReference(item,metadata.stock||{},metadata.products||{});
+      if(reference?.imageUrl&&!completed){
+        const photo=node("img",undefined,"shopping-product-photo");photo.alt="";photo.loading="lazy";photo.decoding="async";photo.referrerPolicy="no-referrer";
+        photo.onerror=()=>photo.remove();photo.src=reference.imageUrl;b.append(photo);
+      }
       if(reference?.details&&reference.details.trim().toLocaleLowerCase("nl")!==String(item.summary||"").trim().toLocaleLowerCase("nl")&&!completed)label.append(node("span",reference.details,"note"));
       if(note&&!completed)label.append(node("span",note,"note"));b.append(label);
       if(reference?.price!=null&&!completed){

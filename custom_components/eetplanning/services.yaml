@@ -124,7 +124,7 @@ undo_inventory:
 
 upsert_product:
   name: Save product library entry
-  description: "Payload: product_id (stable unique string), name (required for new entry), optional stock_name (existing stock article or null), stock_quantity_per_package (positive quantity in linked stock unit or null), category, brand, product_text, product_url, ean, unit, package_size, package_unit, package_price, comparison_size, comparison_unit, comparison_group, receipt_aliases (list of strings), receipt_size_text, receipt_reference_price. Omitted fields retained. Does not change stock counts."
+  description: "Payload: product_id (stable unique string), name (required for new entry), optional stock_name (existing stock article or null), stock_quantity_per_package (positive quantity in linked stock unit or null), category, brand, product_text, product_url, image_url (optional direct HTTPS image URL or null), ean, unit, package_size, package_unit, package_price, comparison_size, comparison_unit, comparison_group, receipt_aliases (list of strings), receipt_size_text, receipt_reference_price. Omitted fields retained. Does not change stock counts."
   fields:
     payload:
       required: true

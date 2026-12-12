@@ -70,6 +70,19 @@ class ModelTests(unittest.TestCase):
         self.assertNotIn(later, result["plan"])
         self.assertEqual(result["plan"][self.today]["recipe_id"], "demo")
 
+    def test_library_product_image_url(self):
+        image = "https://www.jumbo.com/dam-images/example.png"
+        data = model.change(self.data, "upsert_product", {"product_id": "photo", "name": "Example", "image_url": image}, self.today)
+        self.assertEqual(data["products"]["photo"]["image_url"], image)
+        self.assertEqual(model.snapshot(data, self.today)["products"]["photo"]["image_url"], image)
+        updated = model.change(data, "upsert_product", {"product_id": "photo", "name": "Renamed"}, self.today)
+        self.assertEqual(updated["products"]["photo"]["image_url"], image)
+        for invalid in ("http://example.com/image.png", "javascript:alert(1)", "https://user:pass@example.com/image.png"):
+            with self.assertRaises(ValueError):
+                model.change(data, "upsert_product", {"product_id": "photo", "image_url": invalid}, self.today)
+        cleared = model.change(data, "upsert_product", {"product_id": "photo", "image_url": None}, self.today)
+        self.assertIsNone(cleared["products"]["photo"]["image_url"])
+
     def test_delete_library_product_keeps_stock(self):
         data = model.change(self.data, "set_stock", {"name": "Salad", "quantity": 2, "unit": "bakje", "brand": "Brand"}, self.today)
         legacy = next(iter(data["products"]))
