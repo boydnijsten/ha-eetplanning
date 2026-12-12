@@ -95,16 +95,44 @@ class ModelTests(unittest.TestCase):
 
     def test_store_migration_eggs(self):
         data = model.empty()
-        data["preferences"]["shopping_category_order"] = ["Ontbijt, beleg & houdbare zuivel", "Pasta, rijst & wereldkeuken", "Zuivel & boter", "Diepvries"]
-        data["products"]["egg"] = {"name": "Eieren", "category": "Ontbijt, beleg & houdbare zuivel", "stock_name": "Eieren", "image_url": "https://example.com/photo.png"}
+        route = ["Fruit", "Vlees", "Kaas", "Brood", "Ontbijt & beleg", "Houdbare zuivel",
+                 "Pasta, rijst & wereldkeuken", "Blik", "Kruiden", "Zuivel & boter",
+                 "Dranken", "Huishouden", "Snacks", "Diepvries"]
+        home = ["Dranken", "Ontbijt & beleg", "Houdbare zuivel"]
+        home += [name for name in route if name not in home]
+        data["preferences"].update(shopping_category_order=route, home_category_order=home,
+                                   shopping_route_notes={"store": "Buurtwinkel", "layout": "Voorin"})
+        data["stock"] = {"Eieren": {"category": "Houdbare zuivel", "quantity": 6, "unit": "stuks"}}
+        data["products"]["egg"] = {"name": "Eieren", "category": "Houdbare zuivel", "stock_name": "Eieren",
+                                   "image_url": "https://example.com/photo.png"}
         migrated = model.migrate(data)
+        categories = migrated["categories"]
+        profile = migrated["store_profiles"][migrated["default_store_profile"]]
+        self.assertEqual(len(categories), 14)
+        self.assertEqual(profile["name"], "Buurtwinkel")
+        self.assertEqual(profile["notes"], data["preferences"]["shopping_route_notes"])
+        self.assertEqual([categories[k]["name"] for k in profile["category_order"]], route)
+        self.assertEqual([categories[k]["name"] for k in migrated["category_order"]], home)
+        self.assertEqual(profile["overrides"], {})
         egg = migrated["products"]["egg"]
-        self.assertEqual(egg["category"], "Ontbijt, beleg & houdbare zuivel")
+        self.assertEqual(egg["category_id"], profile["category_order"][5])
+        self.assertEqual(egg["category_id"], migrated["stock"]["Eieren"]["category_id"])
         self.assertEqual(egg["image_url"], data["products"]["egg"]["image_url"])
-        profile = migrated["store_profiles"]["jumbo-maasbracht"]
-        self.assertEqual(profile["overrides"]["product:egg"]["position"], 1000000)
-        self.assertEqual(migrated["categories"][profile["overrides"]["product:egg"]["category_id"]]["name"], "Ontbijt, beleg & houdbare zuivel")
+        self.assertEqual(migrated["stock"]["Eieren"]["quantity"], 6)
+        self.assertEqual(migrated["preferences"], data["preferences"])
         self.assertEqual(model.migrate(migrated), migrated)
+
+    def test_partial_home_order_and_unnamed_route(self):
+        data = model.empty()
+        data["preferences"].update(shopping_category_order=["Fruit", "Brood", "fruit"],
+                                   home_category_order=["Voorraad", "voorraad", None, "", "Alle", "Onbekend"])
+        migrated = model.migrate(data)
+        profile = migrated["store_profiles"][migrated["default_store_profile"]]
+        self.assertEqual(profile["name"], "Winkel")
+        names = {k: v["name"] for k, v in migrated["categories"].items()}
+        self.assertEqual([names[k] for k in profile["category_order"]], ["Fruit", "Brood"])
+        self.assertEqual([names[k] for k in migrated["category_order"]], ["Voorraad", "Brood", "Fruit"])
+
 
     def test_library_product_image_url(self):
         image = "https://www.jumbo.com/dam-images/example.png"

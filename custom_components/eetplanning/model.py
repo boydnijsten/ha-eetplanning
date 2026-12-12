@@ -172,6 +172,8 @@ CATEGORY_DEFAULTS = {
     "Kaas & vleeswaren": ("cheese", "#bc8b38"),
     "Brood & bakkerij": ("bread-slice-outline", "#b68862"),
     "Ontbijt, beleg & houdbare zuivel": ("bread-slice-outline", "#b8839e"),
+    "Ontbijt & beleg": ("bread-slice-outline", "#b8839e"),
+    "Houdbare zuivel": ("cup-outline", "#5b9eaa"),
     "Pasta, rijst & wereldkeuken": ("pasta", "#bc8b38"),
     "Potten & blikken": ("food-variant", "#68945b"),
     "Sauzen, kruiden & bakken": ("shaker-outline", "#ba765c"),
@@ -261,29 +263,37 @@ def migrate_categories(data):
     data.setdefault("shopping_categories", {})
     data.setdefault("shopping_item_links", {})
     prefs = data.get("preferences", {})
-    route = prefs.get("shopping_category_order")
-    if isinstance(route, list) and route:
-        for name in route:
-            if isinstance(name, str) and name.strip():
-                category_id_for(data, name, create=True)
+
+    def saved_order(field):
+        names = prefs.get(field)
+        if not isinstance(names, list):
+            return []
+        ids = []
+        for name in names:
+            try:
+                ids.append(category_id_for(data, name, create=True))
+            except ValueError:
+                # Legacy preferences are unvalidated. Keep invalid entries in the original preferences.
+                continue
+        return list(dict.fromkeys(ids))
+
+    route = saved_order("shopping_category_order")
+    home = saved_order("home_category_order")
     sync_category_records(data)
     if not data["categories"]:
         category_id_for(data, "Overig", create=True)
-    if isinstance(route, list) and route:
-        ids = list(dict.fromkeys(category_id_for(data, name) for name in route if isinstance(name, str) and name.strip()))
-        breakfast = category_id_for(data, "Ontbijt, beleg & houdbare zuivel", create=True)
-        overrides = {}
-        # Confirmed eggs are a store-specific exception, never a global route rule.
-        for key, product in data.get("products", {}).items():
-            if product.get("stock_name") == "Eieren" or "eieren" in product.get("name", "").casefold():
-                overrides["product:" + key] = {"category_id": breakfast, "position": 1000000}
-        if "Eieren" in data.get("stock", {}):
-            overrides["stock:Eieren"] = {"category_id": breakfast, "position": 1000000}
-        data["store_profiles"]["jumbo-maasbracht"] = {"name": "Jumbo Maasbracht", "category_order": ids,
-            "overrides": overrides, "notes": deepcopy(prefs.get("shopping_route_notes", {}))}
-        data["default_store_profile"] = "jumbo-maasbracht"
-    # No store route determines the home order.
-    data["category_order"] = sorted(data["categories"], key=lambda k: data["categories"][k]["name"].casefold())
+    if route and not data["store_profiles"]:
+        notes = deepcopy(prefs.get("shopping_route_notes", {}))
+        store = notes.get("store") if isinstance(notes, dict) else None
+        name = store.strip() if isinstance(store, str) else ""
+        data["store_profiles"]["store-legacy"] = {
+            "name": name if 0 < len(name) <= 100 else "Winkel",
+            "category_order": route, "overrides": {}, "notes": notes,
+        }
+        data["default_store_profile"] = "store-legacy"
+    # Preserve the saved home order and append missing categories independently of the store.
+    remaining = data["categories"].keys() - set(home)
+    data["category_order"] = home + sorted(remaining, key=lambda k: data["categories"][k]["name"].casefold())
     data["category_schema"] = 1
     return data
 
