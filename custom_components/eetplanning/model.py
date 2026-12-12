@@ -1679,6 +1679,31 @@ def manual_todo_matches(data, name, item, exclude_uid=None):
     return key(summary) in names or key(summary.split(" – ", 1)[0]) in names
 
 
+SUMMARY_SKIP = {"undo_log"}
+
+
+def describe_change(before, after):
+    """Summarize what a mutation changed, per top-level section, for API clients.
+
+    Dict sections list added, removed and changed keys (recipe IDs, dates, article names ...).
+    Other values are shown before and after.
+    """
+    result = {}
+    for section in sorted(set(before) | set(after)):
+        if section in SUMMARY_SKIP or before.get(section) == after.get(section):
+            continue
+        old, new = before.get(section), after.get(section)
+        if isinstance(old, dict) and isinstance(new, dict):
+            result[section] = {
+                "added": sorted(k for k in new if k not in old),
+                "removed": sorted(k for k in old if k not in new),
+                "changed": sorted(k for k in new if k in old and new[k] != old[k]),
+            }
+        else:
+            result[section] = {"before": deepcopy(old), "after": deepcopy(new)}
+    return result
+
+
 def use_replenishment_list(data, entity_id, default):
     """Start a fresh ledger when the configured shopping list changes.
 

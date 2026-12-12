@@ -174,6 +174,8 @@ Default entity IDs may differ depending on your installation.
 
 All actions are in the `eetplanning` domain. Except for `get_data`, `get_category_settings` and `get_supermarkets`, actions accept a `payload` object.
 
+Every data-changing action in the table below accepts an optional `dry_run: true` inside its `payload`. Call it with `return_response: true`: the integration validates the payload and returns `{"dry_run": true, "changes": {...}}` without saving anything, signalling an update or touching the shopping list. `changes` lists, per section (such as `recipes`, `plan`, `stock`, `products`), the added, removed and changed keys. A normal call with `return_response: true` returns the same summary for the change it saved. Use a dry run to check a change from an assistant before applying it; it leaves no test data behind. The supermarket actions do not support `dry_run`; their preview step already saves nothing.
+
 | Action | Payload and behavior |
 | --- | --- |
 | `get_data` | No payload. Returns the stored database as an action response. |

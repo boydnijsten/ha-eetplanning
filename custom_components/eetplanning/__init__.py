@@ -58,10 +58,17 @@ async def async_setup(hass, config):
         db = hass.data.get(DOMAIN)
         if db is None:
             raise HomeAssistantError("Configure Eetplanning first")
+        payload = dict(call.data["payload"])
+        dry_run = payload.pop("dry_run", False)
+        if type(dry_run) is not bool:
+            raise HomeAssistantError("dry_run moet true of false zijn.")
+        if dry_run and not call.return_response:
+            raise HomeAssistantError("Een dry_run heeft alleen zin met return_response: true.")
         try:
-            await db.mutate(call.service, dict(call.data["payload"]))
+            summary = await db.mutate(call.service, payload, dry_run)
         except (ValueError, KeyError, TypeError) as err:
             raise HomeAssistantError(str(err)) from err
+        return summary if call.return_response else None
 
     hass.services.async_register(DOMAIN, "get_data", get_data,
                                  schema=vol.Schema({}), supports_response=SupportsResponse.ONLY)
@@ -71,7 +78,8 @@ async def async_setup(hass, config):
                                  schema=vol.Schema({vol.Required("payload"): dict}), supports_response=SupportsResponse.ONLY)
     for operation in OPS:
         hass.services.async_register(DOMAIN, operation, mutate,
-                                     schema=vol.Schema({vol.Required("payload"): dict}))
+                                     schema=vol.Schema({vol.Required("payload"): dict}),
+                                     supports_response=SupportsResponse.OPTIONAL)
     register_supermarkets(hass)
     card_path = Path(__file__).parent / "eetplanning-card.js"
     content = await hass.async_add_executor_job(card_path.read_bytes)

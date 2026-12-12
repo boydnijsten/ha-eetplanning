@@ -34,6 +34,8 @@ Er zijn nog geen actieve gebruikers. Een release (ook v0.5.0) komt er alleen als
 
 ### 4. [ ] Testen zonder sporen: `dry_run` op wijzigende acties
 
+*Stand 12 dec: code klaar voor alle acties uit `OPS` (inclusief categorieacties), met `model.describe_change()` en modeltests. Een normale aanroep met `return_response` geeft ook het overzicht. Nog te doen: test in `tests/ha/` dat de opslag bij `dry_run` ongewijzigd blijft, en een proef via MCP. Supermarktacties vallen erbuiten.*
+
 **Probleem.** Volgens de spelregels mag een functionele test via MCP geen testrecepten, voorraadcorrecties of andere gegevens achterlaten in de productieomgeving. Nu kan ChatGPT een actie alleen echt uitvoeren en daarna handmatig terugdraaien.
 
 **Oplossing.** Geef alle wijzigende acties een optioneel `dry_run: true` in de payload. De integratie valideert en berekent dan de wijziging met `model.change()`, maar slaat niets op, stuurt geen update-signaal en raakt de boodschappenlijst niet aan. Registreer de acties met `SupportsResponse.OPTIONAL` en geef bij `dry_run` een korte samenvatting terug: wat zou er veranderen (bijvoorbeeld voorraad voor en na, nieuwe of gewijzigde ID's). Beschrijf `dry_run` in `services.yaml`.

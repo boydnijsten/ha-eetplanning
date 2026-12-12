@@ -729,5 +729,23 @@ class ReplenishmentListTests(unittest.TestCase):
         self.assertEqual(data["replenishment_list"], "todo.boodschappen")
 
 
+class DescribeChangeTests(unittest.TestCase):
+    def test_summary_lists_keys_per_section_and_leaves_input_alone(self):
+        before = model.migrate(model.empty())
+        after = model.change(before, "upsert_recipe", {"recipe_id": "soep", "name": "Soep"}, "2026-01-31")
+        summary = model.describe_change(before, after)
+        self.assertEqual(summary["recipes"], {"added": ["soep"], "removed": [], "changed": []})
+        self.assertNotIn("soep", before["recipes"])
+        changed = model.change(after, "upsert_recipe", {"recipe_id": "soep", "name": "Tomatensoep"}, "2026-01-31")
+        self.assertEqual(model.describe_change(after, changed)["recipes"]["changed"], ["soep"])
+
+    def test_no_changes_and_skipped_sections(self):
+        data = {"recipes": {}, "undo_log": {"a": 1}}
+        self.assertEqual(model.describe_change(data, {"recipes": {}, "undo_log": {"b": 2}}), {})
+
+    def test_non_dict_sections_show_before_and_after(self):
+        self.assertEqual(model.describe_change({"x": [1]}, {"x": [1, 2]}), {"x": {"before": [1], "after": [1, 2]}})
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -10,7 +10,7 @@ from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.util import dt as dt_util
 from .const import DEFAULT_SHOPPING_ENTITY, DOMAIN
 from .supermarkets import Supermarkets, catalog, configure
-from .model import empty, change, snapshot, migrate, replenishment_step, stock_names, use_replenishment_list
+from .model import empty, change, snapshot, migrate, replenishment_step, stock_names, use_replenishment_list, describe_change
 
 _LOGGER = logging.getLogger(__name__)
 STOCK_OPERATIONS = {"set_stock", "adjust_stock", "record_stock_use", "finish_meal", "set_prep_task",
@@ -41,14 +41,22 @@ class Database:
         else:
             self.data = use_replenishment_list(self.data, self.shopping_entity, DEFAULT_SHOPPING_ENTITY)
 
-    async def mutate(self, operation, payload):
+    async def mutate(self, operation, payload, dry_run=False):
+        """Apply a mutation and return a summary. A dry run validates and summarizes only:
+        nothing is stored, no update is signalled and the shopping list is not touched."""
         async with self.lock:
-            updated = change(self.data, operation, payload, dt_util.now().date().isoformat())
-            await self.store.async_save(updated)
-            self.data = updated
+            before = self.data
+            updated = change(before, operation, payload, dt_util.now().date().isoformat())
+            if not dry_run:
+                await self.store.async_save(updated)
+                self.data = updated
+        summary = {"dry_run": dry_run, "changes": describe_change(before, updated)}
+        if dry_run:
+            return summary
         dispatcher.async_dispatcher_send(self.hass, DOMAIN + "_updated")
         if operation in STOCK_OPERATIONS:
             await self.sync_replenishment()
+        return summary
 
     async def market_change(self, operation, payload):
         # A lookup is read-only. Merge the reviewed fields against the latest state under the lock.
