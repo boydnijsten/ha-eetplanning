@@ -1,6 +1,6 @@
 # Werkplanning
 
-Bijgewerkt: 12 december 2026, na v0.5.0-beta.3. Werk de taken in volgorde af, tenzij de eigenaar anders kiest. Vink een taak af in dezelfde commit die hem afrondt. Werkwijze en controles staan in `AGENTS.md`.
+Bijgewerkt: 12 december 2026, na v0.5.0-beta.3. Werk de taken in volgorde af, tenzij de eigenaar anders kiest. Vink een taak af in dezelfde commit die hem afrondt. Werkwijze en controles staan in `AGENTS.md`, de afspraken met de eigenaar in `docs/SPELREGELS.md`.
 
 ## Releases
 
@@ -28,6 +28,22 @@ Er zijn nog geen actieve gebruikers. Een release (ook v0.5.0) komt er alleen als
 
 `tests/ha/` draait nu nergens automatisch: het mapje heeft geen `__init__.py` en CI installeert Home Assistant Core niet. Voeg in `.github/workflows/model-tests.yml` een tweede job toe die `homeassistant==2026.12.*` installeert en `python -m unittest discover -s tests/ha` draait. Laat de `release`-job op beide jobs wachten. Let op de draaitijd: cache pip.
 
+### 4. [ ] Testen zonder sporen: `dry_run` op wijzigende acties
+
+**Probleem.** Volgens de spelregels mag een functionele test via MCP geen testrecepten, voorraadcorrecties of andere gegevens achterlaten in de productieomgeving. Nu kan ChatGPT een actie alleen echt uitvoeren en daarna handmatig terugdraaien.
+
+**Oplossing.** Geef alle wijzigende acties een optioneel `dry_run: true` in de payload. De integratie valideert en berekent dan de wijziging met `model.change()`, maar slaat niets op, stuurt geen update-signaal en raakt de boodschappenlijst niet aan. Registreer de acties met `SupportsResponse.OPTIONAL` en geef bij `dry_run` een korte samenvatting terug: wat zou er veranderen (bijvoorbeeld voorraad voor en na, nieuwe of gewijzigde ID's). Beschrijf `dry_run` in `services.yaml`.
+
+**Klaar als:** elke actie uit `OPS` een `dry_run` ondersteunt, een test bewijst dat de opslag ongewijzigd blijft, en de eetplanningchat er via MCP mee kan testen.
+
+## Ter bespreking met de eigenaar
+
+Grotere keuzes. Niet bouwen voordat de eigenaar een richting kiest. Per punt staat een advies.
+
+- **Persoonlijke keuzes uit de code halen.** Een paar dingen staan nu vast in `model.py`, terwijl de spelregels zeggen dat ze in de configuratie horen. Het gaat om de opslaglocaties (`STORAGE_LOCATIONS`: Kelder, Keuken, Koelkast, Vriezer), het tijdstip waarop "na het eten" begint (18:30 in `storage.view()`) en de trefwoorden voor een standaardcategorie (`default_stock_category`). *Advies:* maak opslaglocaties een centrale lijst met vaste ID's, net als categorieën, met een migratie die de huidige vier behoudt. Zet de tijd bij de algemene instellingen. De trefwoorden kunnen weg zodra ChatGPT de categorie zelf meegeeft.
+- **Payloads beter vindbaar voor ChatGPT.** Elke actie neemt nu een vrij `payload`-object, en de velden staan alleen als lopende tekst in `services.yaml`. Daarnaast voegt `set_preferences` willekeurige sleutels samen zonder controle, zodat een tikfout ongemerkt wordt opgeslagen. *Advies:* een leesactie `describe_actions` die per actie een JSON-schema teruggeeft, en `set_preferences` beperken tot bekende sleutels. Het `payload`-formaat zelf blijft gelijk, zodat bestaande ChatGPT-afspraken blijven werken.
+- **Hoe de kaarten aan hun gegevens komen.** Taak 2 beperkt de opslag, maar de volledige dataset gaat nog steeds bij elke wijziging en elk kwartier naar ieder open dashboard, ook naar de Wall Display. *Advies:* de sensor houdt alleen de dagstatus vast, en de kaarten halen de rest op met `get_data` als de sensor een nieuw versienummer meldt. Dat is een grotere wijziging in alle kaarten, dus pas na taak 2 en als de display traag aanvoelt.
+
 ## Later, de eigenaar kiest eerst
 
 Deze punten staan in de README als "nog niet gebouwd" of vielen buiten de 0.5-bèta. Begin er pas aan als de eigenaar er een kiest. Werk het dan eerst uit tot een korte briefing in dit bestand.
@@ -41,4 +57,5 @@ Deze punten staan in de README als "nog niet gebouwd" of vielen buiten de 0.5-b�
 ## Technische schuld (alleen meenemen bij werk in dezelfde code)
 
 - `model.change()` is één functie van ongeveer 470 regels met een `if operation == …`-keten. Splits per domein (recepten, planning, voorraad, producten, vriezer) als je daar toch werkt. Geen losse grote refactor.
+- Vrijwel alle foutmeldingen in `model.py` (ruim 150) zijn nog Engels, terwijl de gebruiker ze in het dashboard en via ChatGPT te zien krijgt. Vertaal ze naar het Nederlands wanneer je de functie toch aanpast. Controleer of tests niet op de Engelse tekst leunen.
 - `eetplanning-card.js` is één bestand van 220 KB met regels tot 1.800 tekens. Bouw nieuwe onderdelen leesbaar op. Herschrijf bestaande code alleen als je hem toch aanraakt.

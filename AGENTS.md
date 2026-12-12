@@ -2,7 +2,9 @@
 
 Home Assistant custom integration (HACS) for meal planning, recipes, stock, product library, freezer and shopping. The owner is Dutch; all user-facing text (UI, error messages, release notes) is Dutch. Code, comments, commit messages and README are English.
 
-Open work is tracked in `docs/WERKPLANNING.md`. Pick the first open task unless told otherwise, and tick it off there in the same commit that completes it.
+**Read `docs/SPELREGELS.md` first.** These are the owner's working agreements and take precedence over anything below. Talk to the owner in Dutch, compactly, and always state clearly whether something is a proposal, a committed change, a published release or tested in the owner's Home Assistant.
+
+Open work is tracked in `docs/WERKPLANNING.md`. Pick the first open task unless told otherwise, and tick it off there in the same commit that completes it. Small, clear changes may go straight to `main`; discuss larger architectural choices with the owner first.
 
 ## Layout
 
@@ -19,8 +21,13 @@ Open work is tracked in `docs/WERKPLANNING.md`. Pick the first open task unless 
 - Keep domain logic in `model.py` and test it there; HA glue stays thin.
 - Never guess: unknown quantities stay `null`, ambiguous products or prices are not matched automatically, purchases never change stock automatically. Existing data is never silently merged, renamed or overwritten; destructive actions require explicit confirmation.
 - Data changes need a migration in `migrate()` that preserves existing data, plus a test.
-- Validation errors are raised as `ValueError` with a Dutch message; `__init__.py` turns them into `HomeAssistantError`.
+- Validation errors are raised as `ValueError`; `__init__.py` turns them into `HomeAssistantError`. Write new messages in Dutch (most existing ones in `model.py` are still English).
 - No new network access, cloud calls or background scans without the owner asking for it.
+- Every feature must also be usable through an HA action with a precise payload description in `services.yaml`: ChatGPT manages the data through MCP, the UI is never the only way.
+- Personal choices (lists, locations, times, keywords) belong in central settings, not in code. Prefer central settings over per-card options unless a card deliberately differs.
+- Decisions the owner reviews with ChatGPT (meal choice, minimum stock, category order) are not automated inside the integration.
+- UI targets a Shelly Wall Display XL: compact, touch-friendly, few taps, no layout jumps, clear back buttons.
+- Never leave test data in the owner's Home Assistant. Passing CI is not the same as tested in Home Assistant; say which one you did.
 
 ## Checks
 
