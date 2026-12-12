@@ -184,7 +184,7 @@ CATEGORY_DEFAULTS = {
 }
 CATEGORY_OPS = ("upsert_category", "delete_category", "set_category_order",
                 "upsert_store_profile", "delete_store_profile", "set_default_store_profile",
-                "set_shopping_category", "set_shopping_item_link")
+                "set_shopping_category", "set_shopping_item_link", "set_store_override")
 
 
 def category_key(name):
@@ -418,6 +418,23 @@ def category_change(data, operation, p):
         if key not in profiles:
             raise ValueError("Unknown profile")
         data["default_store_profile"] = key
+    elif operation == "set_store_override":
+        profile_id = string(p["profile_id"], 100)
+        if profile_id not in profiles:
+            raise ValueError("Unknown profile")
+        target = validate_override_key(data, p["target"])
+        overrides = profiles[profile_id]["overrides"]
+        old = overrides.get(target, {})
+        category = p.get("category_id", old.get("category_id"))
+        position = p.get("position", old.get("position"))
+        if category is not None:
+            category = require_category(data, category)
+        if position is not None:
+            position = integer(position, -1000000, 1000000)
+        if category is None and position is None:
+            overrides.pop(target, None)
+        else:
+            overrides[target] = {"category_id": category, "position": position}
     elif operation == "set_shopping_category":
         name = shopping_name(p["name"])
         if p.get("category_id") is None:

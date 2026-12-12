@@ -240,3 +240,12 @@ set_shopping_item_link:
       required: true
       selector:
         object:
+
+set_store_override:
+  name: Set store product override
+  description: "Payload: profile_id, target (product:ID, stock:NAME or name:NAME), category_id (existing or null), position (-1000000 to 1000000 or null; lower first). Omitted fields retained. Both null clears override."
+  fields:
+    payload:
+      required: true
+      selector:
+        object:
