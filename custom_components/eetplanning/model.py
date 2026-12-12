@@ -270,18 +270,13 @@ def migrate_categories(data):
         category_id_for(data, "Overig", create=True)
     if isinstance(route, list) and route:
         ids = list(dict.fromkeys(category_id_for(data, name) for name in route if isinstance(name, str) and name.strip()))
-        dairy = category_id_for(data, "Zuivel & boter", create=True)
         breakfast = category_id_for(data, "Ontbijt, beleg & houdbare zuivel", create=True)
         overrides = {}
         # Confirmed eggs are a store-specific exception, never a global route rule.
         for key, product in data.get("products", {}).items():
             if product.get("stock_name") == "Eieren" or "eieren" in product.get("name", "").casefold():
-                product.update(category="Zuivel & boter", category_id=dairy)
                 overrides["product:" + key] = {"category_id": breakfast, "position": 1000000}
         if "Eieren" in data.get("stock", {}):
-            record = data["stock"]["Eieren"]
-            if isinstance(record, dict):
-                record.update(category="Zuivel & boter", category_id=dairy)
             overrides["stock:Eieren"] = {"category_id": breakfast, "position": 1000000}
         data["store_profiles"]["jumbo-maasbracht"] = {"name": "Jumbo Maasbracht", "category_order": ids,
             "overrides": overrides, "notes": deepcopy(prefs.get("shopping_route_notes", {}))}

@@ -99,7 +99,7 @@ class ModelTests(unittest.TestCase):
         data["products"]["egg"] = {"name": "Eieren", "category": "Ontbijt, beleg & houdbare zuivel", "stock_name": "Eieren", "image_url": "https://example.com/photo.png"}
         migrated = model.migrate(data)
         egg = migrated["products"]["egg"]
-        self.assertEqual(egg["category"], "Zuivel & boter")
+        self.assertEqual(egg["category"], "Ontbijt, beleg & houdbare zuivel")
         self.assertEqual(egg["image_url"], data["products"]["egg"]["image_url"])
         profile = migrated["store_profiles"]["jumbo-maasbracht"]
         self.assertEqual(profile["overrides"]["product:egg"]["position"], 1000000)
