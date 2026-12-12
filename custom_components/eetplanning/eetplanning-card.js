@@ -104,6 +104,29 @@ function effectiveCellarSettings(config={},preferences={}){
     minOpen:cellarSeconds(config?.cellar_min_open_seconds??preferences?.min_open_seconds,3,300),
     timeout:cellarSeconds(config?.cellar_timeout_seconds??preferences?.timeout_seconds,60,3600)};
 }
+function effectiveDoorTriggers(config={},preferences={}){
+  if(Array.isArray(config?.door_triggers)){
+    return config.door_triggers.filter(r=>r&&typeof r==="object").map(r=>({
+      enabled:r.enabled===true,entity:typeof r.entity_id==="string"?r.entity_id:"",
+      userId:typeof r.user_id==="string"?r.user_id:"",userName:typeof r.user_name==="string"?r.user_name:"",
+      location:STORAGE_LOCATIONS.includes(r.location)?r.location:"",
+      minOpen:cellarSeconds(r.min_open_seconds,3,300),timeout:cellarSeconds(r.timeout_seconds,60,3600)
+    }));
+  }
+  const old=effectiveCellarSettings(config,preferences);
+  return old.enabled||old.entity||old.userId||old.userName?[{...old,location:"Kelder"}]:[];
+}
+function doorTriggerConfig(row){
+  return {enabled:row.enabled,entity_id:row.entity,user_id:row.userId,user_name:row.userName,location:row.location,min_open_seconds:row.minOpen,timeout_seconds:row.timeout};
+}
+function doorTriggerKey(row){
+  return JSON.stringify([row.entity,row.userId,row.userName,row.location,row.minOpen,row.timeout]);
+}
+function doorCloseObserved(previous,current,minOpen,now){
+  return Boolean(previous&&previous.state==="on"&&current.state==="off"&&
+    Number.isFinite(previous.changed)&&Number.isFinite(current.changed)&&current.changed-previous.changed>=minOpen*1000&&
+    now-current.changed<=10000&&current.changed<=now+1000);
+}
 class EetplanningCardEditor extends HTMLElement {
   constructor(){super();this.attachShadow({mode:"open"});}
   setConfig(config){this._config={...config};this.render();}
@@ -121,7 +144,7 @@ class EetplanningCardEditor extends HTMLElement {
     if(!this._config)return;
     const root=this.shadowRoot,c=this._config,h=this._hass,recipeOnly=c.type==="custom:eetplanning-recipes-card";
     const prefs=h?.states[c.entity||"sensor.eetplanning_vandaag"]?.attributes?.cellar_popup;
-    const state=effectiveCellarSettings(c,prefs);
+    const triggers=effectiveDoorTriggers(c,prefs);
     const node=(tag,text)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;return n;};
     const css=node("style");css.textContent=`
       :host{display:block;color:var(--primary-text-color);font:inherit}
@@ -133,7 +156,7 @@ class EetplanningCardEditor extends HTMLElement {
       .heading{font-size:16px;font-weight:600;margin-top:8px}.hint{font-size:12px;color:var(--secondary-text-color);line-height:1.45}
       .warn{color:var(--warning-color,#e4a126)}.pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
       button{cursor:pointer;font-weight:600;background:color-mix(in srgb,var(--primary-color) 12%,var(--card-background-color))}
-      button:disabled{opacity:.5;cursor:default}
+      button:disabled{opacity:.5;cursor:default}.trigger-card{display:flex;flex-direction:column;gap:10px;border:1px solid var(--divider-color);border-radius:12px;padding:12px}.trigger-head{display:flex;align-items:center;justify-content:space-between;gap:8px}.trigger-head button{width:auto;min-width:40px;padding:6px 10px}.trigger-card>.toggle{margin:0}
     `;
     const form=node("div");form.className="form";
     const hint=(text,warning=false)=>{const n=node("div",text);n.className="hint"+(warning?" warn":"");return n;};
@@ -148,25 +171,38 @@ class EetplanningCardEditor extends HTMLElement {
     form.append(field("Eetplanning-entiteit",c.entity||"sensor.eetplanning_vandaag",v=>this.emit({entity:v||"sensor.eetplanning_vandaag"})));
     if(!recipeOnly){
       form.append(field("Boodschappenlijst",c.shopping_entity||"todo.eetplanning_boodschappen",v=>this.emit({shopping_entity:v||"todo.eetplanning_boodschappen"})));
-      const head=node("div","Kelderdeurtrigger");head.className="heading";form.append(head);
-      const toggle=node("label");toggle.className="toggle";const check=node("input");check.type="checkbox";check.checked=state.enabled;
-      check.onchange=()=>this.emit({cellar_enabled:check.checked});toggle.append(check,node("span","Automatisch keldervoorraad openen"));form.append(toggle);
-      if(state.enabled){
-        const list=node("datalist");list.id="eetplanning-door-entities";
-        for(const [id,s] of Object.entries(h?.states||{}).filter(([id])=>id.startsWith("binary_sensor.")).sort(([a],[b])=>a.localeCompare(b))){const opt=node("option");opt.value=id;opt.label=s.attributes?.friendly_name||id;list.append(opt);}
-        form.append(list,field("Deursensor (entiteit)",state.entity,v=>this.emit({cellar_door_entity:v}),{list:list.id,placeholder:"binary_sensor.kelderdeur"}));
-        form.append(field("HA-gebruikersnaam (exact)",state.userName,v=>this.emit({cellar_user_name:v,cellar_user_id:""}),{placeholder:"Gebruikersnaam Wall Display"}));
+      const head=node("div","Automatische voorraadtriggers");head.className="heading";form.append(head);
+      form.append(hint("Open een voorraadlocatie automatisch bij het sluiten van een deur. Gebruik een apart HA-account voor het Wall Display."));
+      const list=node("datalist");list.id="eetplanning-door-entities";
+      for(const [id,s] of Object.entries(h?.states||{}).filter(([id])=>id.startsWith("binary_sensor.")).sort(([a],[b])=>a.localeCompare(b))){const opt=node("option");opt.value=id;opt.label=s.attributes?.friendly_name||id;list.append(opt);}
+      form.append(list);
+      const save=rows=>this.emit({door_triggers:rows.map(doorTriggerConfig)});
+      if(!triggers.length)form.append(hint("Nog geen automatische triggers ingesteld."));
+      triggers.forEach((state,index)=>{
+        const update=changes=>save(triggers.map((row,i)=>i===index?{...row,...changes}:row));
+        const box=node("div");box.className="trigger-card";
+        const title=node("div");title.className="trigger-head";title.append(node("strong",(state.location||"Voorraadlocatie")+" · trigger "+(index+1)));
+        const remove=node("button","×");remove.type="button";remove.setAttribute("aria-label","Verwijder trigger "+(index+1));remove.onclick=()=>save(triggers.filter((_,i)=>i!==index));title.append(remove);box.append(title);
+        const toggle=node("label");toggle.className="toggle";const check=node("input");check.type="checkbox";check.checked=state.enabled;
+        check.onchange=()=>update({enabled:check.checked});toggle.append(check,node("span","Ingeschakeld"));box.append(toggle);
+        const locationLabel=node("label","Voorraadlocatie"),location=node("select");
+        for(const name of ["",...STORAGE_LOCATIONS]){const opt=node("option",name||"Kies locatie…");opt.value=name;location.append(opt);}
+        location.value=state.location;location.onchange=()=>update({location:location.value});locationLabel.append(location);box.append(locationLabel);
+        box.append(field("Deursensor (entiteit)",state.entity,v=>update({entity:v}),{list:list.id,placeholder:"binary_sensor.deur"}));
+        box.append(field("HA-gebruikersnaam (exact)",state.userName,v=>update({userName:v,userId:""}),{placeholder:"Gebruikersnaam Wall Display"}));
         const use=node("button",h?.user?.name?"Gebruik huidig account: "+h.user.name:"Gebruik huidig account");use.type="button";use.disabled=!h?.user?.id;
-        use.onclick=()=>this.emit({cellar_user_id:h.user.id,cellar_user_name:h.user.name||""});form.append(use);
-        if(state.userId)form.append(hint("Vastgelegd op gebruikers-ID"+(state.userName?" ("+state.userName+")":"")+"."));
-        form.append(hint("Gebruik een apart HA-account voor het Wall Display; anders kunnen andere apparaten met datzelfde account ook reageren."));
+        use.onclick=()=>update({userId:h.user.id,userName:h.user.name||""});box.append(use);
+        if(state.userId)box.append(hint("Vastgelegd op gebruikers-ID"+(state.userName?" ("+state.userName+")":"")+"."));
         const pair=node("div");pair.className="pair";
-        pair.append(field("Minimaal open (sec.)",state.minOpen,v=>this.emit({cellar_min_open_seconds:v}),{type:"number",max:300}),
-          field("Automatisch sluiten (sec.)",state.timeout,v=>this.emit({cellar_timeout_seconds:v}),{type:"number",max:3600}));
-        form.append(pair,hint("0 seconden sluiten = popup blijft open. De trigger reageert bij het sluiten van de deur, uitsluitend zolang de kaart zichtbaar en geladen is."));
-        if(!state.entity||!(state.userId||state.userName))form.append(hint("Nog niet actief: kies een deursensor én een gebruikersaccount.",true));
-        else if(h&&!h.states[state.entity])form.append(hint("De gekozen deursensor is niet gevonden.",true));
-      }
+        pair.append(field("Minimaal open (sec.)",state.minOpen,v=>update({minOpen:v}),{type:"number",max:300}),
+          field("Automatisch sluiten (sec.)",state.timeout,v=>update({timeout:v}),{type:"number",max:3600}));
+        box.append(pair);
+        if(state.enabled&&(!state.entity||!state.location||!(state.userId||state.userName)))box.append(hint("Nog niet actief: kies een locatie, deursensor en gebruikersaccount.",true));
+        else if(state.enabled&&(!state.entity.startsWith("binary_sensor.")||(h&&!h.states[state.entity])))box.append(hint("De gekozen binaire deursensor is niet gevonden.",true));
+        form.append(box);
+      });
+      const add=node("button","+ Trigger toevoegen");add.type="button";add.onclick=()=>save([...triggers,{enabled:false,entity:"",userId:"",userName:"",location:"",minOpen:3,timeout:60}]);form.append(add);
+      form.append(hint("0 seconden sluiten = popup blijft open. Elke trigger reageert alleen op het gekozen account zolang de kaart zichtbaar en geladen is. Een al geopende popup wordt niet vervangen."));
     }
     root.replaceChildren(css,form);
   }
@@ -192,15 +228,15 @@ class EetplanningCard extends HTMLElement {
     this.stockQuery="";
     this.stockCategory="Alle";
     this.stockLocation="Alle";
-    this.cellarObservation=null;this.autoCellar=false;this.cellarTimer=null;
+    this.cellarObservation=new Map();this.autoCellar=false;this.cellarTimer=null;this.autoDoorTimeout=60;
   }
-  disconnectedCallback(){this.stopCellarTimer();this.cellarObservation=null;}
+  disconnectedCallback(){this.stopCellarTimer();this.cellarObservation.clear();}
   resetForm() { this.rating=null; this.portions=0; this.freezerNote=""; this.edit=false; this.details=false; this.mealUsage=null; this.mealPick=""; this.mealAlternatives=null; }
   static getStubConfig() { return {entity:"sensor.eetplanning_vandaag",shopping_entity:"todo.eetplanning_boodschappen"}; }
   static getConfigElement(){return document.createElement("eetplanning-card-editor");}
   setConfig(config) {
     this.config={...EetplanningCard.getStubConfig(),...config};
-    this.cellarObservation=null;this.stopCellarTimer();this.autoCellar=false;
+    this.cellarObservation.clear();this.stopCellarTimer();this.autoCellar=false;
     this._state=this._hass?.states[this.config.entity];
     this._shoppingState=this._hass?.states[this.config.shopping_entity];
     this.shoppingRequest++; this.shoppingItems=null; this.shoppingLoading=false; this.shoppingError="";
@@ -771,23 +807,26 @@ class EetplanningCard extends HTMLElement {
   touchCellar(){
     if(!this.autoCellar)return;
     this.stopCellarTimer();
-    const seconds=this.cellarSettings().timeout;
+    const seconds=this.autoDoorTimeout;
     if(seconds>0)this.cellarTimer=setTimeout(()=>{if(!this.autoCellar)return;if(this.busy){this.touchCellar();return;}this.closePopup();},seconds*1000);
   }
-  cellarSettings(){return effectiveCellarSettings(this.config,this._state?.attributes?.cellar_popup);}
   observeCellar(hass){
-    const {enabled,entity,userId,userName,minOpen}=this.cellarSettings();
-    const allowed=Boolean(enabled&&entity&&(userId?hass.user?.id===userId:userName&&hass.user?.name===userName));
-    if(!allowed||!this.isConnected||document.visibilityState==="hidden"){this.cellarObservation=null;return;}
-    const state=hass.states[entity];
-    if(!state||!["on","off"].includes(state.state)){this.cellarObservation=null;return;}
-    const previous=this.cellarObservation;
-    const changed=Date.parse(state.last_changed);
-    this.cellarObservation={entity,state:state.state,changed};
-    if(!previous||previous.entity!==entity||previous.state!=="on"||state.state!=="off")return;
-    if(!Number.isFinite(changed)||!Number.isFinite(previous.changed)||changed-previous.changed<minOpen*1000||Date.now()-changed>10000||changed>Date.now()+1000)return;
-    if(this.popup||this.busy||this.edit||this.swapSelection||!this._state?.attributes?.today)return;
-    this.openPopup("stock","all","Kelder",true);
+    if(!this.isConnected||document.visibilityState==="hidden"){this.cellarObservation.clear();return;}
+    const rules=effectiveDoorTriggers(this.config,this._state?.attributes?.cellar_popup);
+    const next=new Map();let matched=null;
+    for(const rule of rules){
+      const {enabled,entity,userId,userName,location,minOpen}=rule;
+      const allowed=Boolean(enabled&&STORAGE_LOCATIONS.includes(location)&&entity.startsWith("binary_sensor.")&&(userId?hass.user?.id===userId:userName&&hass.user?.name===userName));
+      if(!allowed)continue;
+      const state=hass.states[entity];
+      if(!state||!["on","off"].includes(state.state))continue;
+      const key=doorTriggerKey(rule),current={state:state.state,changed:Date.parse(state.last_changed)};
+      next.set(key,current);
+      if(!matched&&doorCloseObserved(this.cellarObservation.get(key),current,minOpen,Date.now()))matched=rule;
+    }
+    this.cellarObservation=next;
+    if(!matched||this.popup||this.busy||this.edit||this.swapSelection||!this._state?.attributes?.today)return;
+    this.openPopup("stock","all",matched.location,true,matched.timeout);
   }
   openRecipeCatalog(){
     this.recipeId=null;this.recipeDetail=null;this.recipeQuery="";this.recipeFromCatalog=true;this.recipeRequest=(this.recipeRequest||0)+1;
@@ -1097,8 +1136,8 @@ class EetplanningCard extends HTMLElement {
     }
     body.append(results);
   }
-  openPopup(kind,mode="all",location="Alle",automatic=false) {
-    this.stopCellarTimer();this.autoCellar=automatic;this.stockLocation=location;
+  openPopup(kind,mode="all",location="Alle",automatic=false,timeout=60) {
+    this.stopCellarTimer();this.autoCellar=automatic;this.autoDoorTimeout=timeout;this.stockLocation=location;
     this.popup=kind==="library"?"stock":kind;this.popupMode=kind==="library"?"manage":mode;this.manageView=kind==="library"?"products":"stock";this.stockQuery="";this.stockCategory="Alle";
     this.stockEditor=null;this.productEditor=null;this.libraryAdd=null;this.deleteConfirm=null;this.popupName="";this.error="";
     this.freezerSession=new Map();this.render();if(kind!=="freezer"&&kind!=="recipe"&&kind!=="registration") this.loadShopping();this.touchCellar();
