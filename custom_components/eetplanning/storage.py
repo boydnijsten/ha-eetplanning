@@ -23,7 +23,7 @@ class Database:
         self.hass = hass
         self.store = Store(hass, 1, DOMAIN, private=True)
         self.lock = asyncio.Lock()
-        self.data = empty()
+        self.data = migrate(empty())
         self._stop_interval = None
         self._sync_task = None
         self._stopped = False

@@ -241,6 +241,7 @@ def sync_category_records(data):
     for record in category_records(data):
         name = record.get("category")
         if not name:
+            record.pop("category_id", None)
             continue
         key = category_id_for(data, name, create=True)
         record["category"] = data["categories"][key]["name"]
@@ -327,6 +328,11 @@ def category_change(data, operation, p):
         if key not in cats:
             data["category_order"].append(key)
         elif name != old["name"]:
+            for stock_name in stock_names(data):
+                if stock_record(data, stock_name)["category"] == old["name"]:
+                    record = stock_record(data, stock_name)
+                    record.update(category=name, category_id=key)
+                    data.setdefault("stock", {})[stock_name] = record
             for record in category_records(data):
                 if record.get("category_id") == key or record.get("category") == old["name"]:
                     record.update(category=name, category_id=key)

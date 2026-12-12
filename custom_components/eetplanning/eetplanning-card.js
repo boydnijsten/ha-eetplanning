@@ -1066,12 +1066,13 @@ class EetplanningCard extends HTMLElement {
       const unit=this.node("input");unit.placeholder="g, ml, stuks…";unit.maxLength=32;unit.value=row.unit;unit.setAttribute("aria-label","Eenheid ingrediënt "+(i+1));unit.oninput=ev=>{row.unit=ev.currentTarget.value;};
       const scale=this.node("label",undefined,"row");const check=this.node("input");check.type="checkbox";check.checked=row.scale;check.onchange=ev=>{row.scale=ev.currentTarget.checked;};scale.append(check,this.node("span","Meeschalen","small"));fields.append(amount,unit,scale);
       const stockLink=this.node("select",undefined,"recipe-stock-link");stockLink.setAttribute("aria-label","Voorraadartikel ingrediënt "+(i+1));
-      const names=Object.keys(this._state?.attributes?.stock||{}).sort((a,b)=>a.localeCompare(b,"nl"));
+      const stock=this._state?.attributes?.stock||{};
+      const names=Object.keys(stock).sort((a,b)=>homeCategoryRank(this._state?.attributes||{},stock[a].category||"Overig")-homeCategoryRank(this._state?.attributes||{},stock[b].category||"Overig")||a.localeCompare(b,"nl"));
       for(const n of ["",...names]){const opt=this.node("option",n||"Geen voorraadkoppeling");opt.value=n;stockLink.append(opt);}stockLink.value=names.includes(row.stock_name)?row.stock_name:"";stockLink.onchange=ev=>{row.stock_name=ev.currentTarget.value;};fields.append(stockLink);
       box.append(fields);
       const products=this._state?.attributes?.products||{};
       const productLabel=id=>{const p=products[id];return p?[p.name,p.brand,p.product_text,p.package_size!=null?[stockFmt(p.package_size),p.unit].filter(Boolean).join(" "):null].filter(Boolean).join(" · "):"Onbekend product ("+id+")";};
-      const ids=Object.keys(products).sort((a,b)=>productLabel(a).localeCompare(productLabel(b),"nl"));
+      const ids=Object.keys(products).sort((a,b)=>homeCategoryRank(this._state?.attributes||{},products[a].category||"Overig")-homeCategoryRank(this._state?.attributes||{},products[b].category||"Overig")||productLabel(a).localeCompare(productLabel(b),"nl"));
       const productFields=this.node("div",undefined,"recipe-product-fields");
       const primary=this.node("label",undefined,"stock-edit-field");primary.append(this.node("span","Voorkeursproduct (optioneel)"));
       const select=this.node("select");select.setAttribute("aria-label","Voorkeursproduct ingrediënt "+(i+1));
@@ -1481,7 +1482,7 @@ class EetplanningCard extends HTMLElement {
     const focused=active&&dialog.contains(active)?active.getAttribute("aria-label"):null;
     const selection=focused&&active.tagName==="INPUT"&&active.type!=="number"?[active.selectionStart,active.selectionEnd]:null;
     const header=this.node("div",undefined,"popup-header");
-    const title=this.popup==="registration"?"Maaltijd registreren":this.popup==="recipe"?(this.recipeId?"Gerecht":"Gerechten"):this.deleteConfirm?"Verwijderen bevestigen":this.popup==="shopping"?"Boodschappen toevoegen":this.popup==="freezer"?"Vriezer":this.popupMode==="manage"?"Beheren":"Voorraad";
+    const title=this.popup==="settings"?"Algemene instellingen":this.popup==="registration"?"Maaltijd registreren":this.popup==="recipe"?(this.recipeId?"Gerecht":"Gerechten"):this.deleteConfirm?"Verwijderen bevestigen":this.popup==="shopping"?"Boodschappen toevoegen":this.popup==="freezer"?"Vriezer":this.popupMode==="manage"?"Beheren":"Voorraad";
     const close=this.button("×",()=>this.closePopup(),false,"step");
     close.setAttribute("aria-label","Popup sluiten");
     header.append(this.node("div",title,"title spacer"),this.node("span","v"+EETPLANNING_CARD_VERSION,"card-version"),close);
@@ -1500,7 +1501,9 @@ class EetplanningCard extends HTMLElement {
       take.append(this.icon("basket-outline"));take.title="Pakken";take.setAttribute("aria-label","Pakken");nav.append(take);
       body.append(nav);
     }
-    if(this.popup==="registration"){
+    if(this.popup==="settings"){
+      renderCentralSettings(this,body,a);
+    } else if(this.popup==="registration"){
       this.renderMealRegistration(body,a);
     } else if(this.popup==="recipe"){
       this.renderRecipePopup(body,a);
@@ -1706,7 +1709,7 @@ class EetplanningCard extends HTMLElement {
     const list=this.node("div",undefined,"shopping-list");
     const mode=this.shoppingMode||this.config.sort_mode||"dish";
     const byItem=new Map([...groups.values()].flat().map(x=>[x.item,x]));
-    const display=mode==="dish"?[...groups]:shoppingDisplayGroups(this.shoppingItems,a,this.config,mode,this.shoppingProfileId).map(([name,items])=>[name,items.map(item=>byItem.get(item))]);
+    const display=shoppingDisplayGroups(this.shoppingItems,a,this.config,mode,this.shoppingProfileId).map(([name,items])=>[name,items.map(item=>byItem.get(item))]);
     for(const [group,items] of display){
       if(group){const title=this.node("div",group,"shopping-group");if(mode!=="dish"){const [symbol,color]=this.categoryMeta(group);title.style.borderLeft="3px solid "+color;title.style.paddingLeft="8px";title.prepend(this.icon(symbol));}list.append(title);}
       for(const {item,note,auto} of items){
@@ -1743,6 +1746,11 @@ class EetplanningCard extends HTMLElement {
       button:focus-visible,a:focus-visible{outline:2px solid var(--primary-color);outline-offset:2px}
       .nav{display:flex;gap:4px;padding:3px;background:var(--secondary-background-color);border-radius:12px;margin-bottom:12px}
       .nav button{flex:1;min-width:0;padding:4px;font-size:12px;background:transparent;color:var(--secondary-text-color)}
+      .nav button.step{flex:0 0 42px}.nav button.step ha-icon{--mdc-icon-size:20px}
+      .central-settings{display:flex;flex-direction:column;gap:8px;min-width:0}.central-settings section{display:flex;flex-direction:column;gap:8px;border:1px solid var(--divider-color);border-radius:10px;padding:10px}
+      .central-settings .settings-line{display:flex;align-items:center;gap:6px;min-width:0;flex-wrap:wrap}.central-settings .settings-line .spacer{flex:1;min-width:100px;overflow-wrap:anywhere}
+      .central-settings input,.central-settings select{min-width:0;max-width:100%;width:100%}.central-settings input[type=color]{width:46px;padding:3px}.central-settings .category-setting{background:color-mix(in srgb,var(--cat) 12%,var(--card-background-color));border-left:3px solid var(--cat);border-radius:8px;padding:4px 6px}
+      .central-settings .settings-line button{flex-shrink:0}.central-settings .small{overflow-wrap:anywhere}
       .nav button.active{background:var(--ha-card-background,var(--card-background-color));color:var(--primary-text-color);font-weight:600;box-shadow:0 1px 3px #00000012}
       .primary{background:color-mix(in srgb,var(--primary-color) 15%,var(--card-background-color));color:var(--primary-text-color);font-weight:600}
       .rating-compact-row{display:flex;align-items:center;justify-content:space-between;gap:6px;margin:6px 0;min-width:0}
@@ -1957,6 +1965,7 @@ class EetplanningCard extends HTMLElement {
       const b=this.button(label,()=>this.openTab(tab),false,this.tab===tab?"active":"");
       b.setAttribute("aria-pressed",String(this.tab===tab)); nav.append(b);
     }
+    const settings=this.button("",()=>{this.settingsTab="categories";this.settingsDraft=null;this.openPopup("settings");},false,"step");settings.append(this.icon("cog-outline"));settings.title="Algemene instellingen";settings.setAttribute("aria-label","Algemene instellingen");nav.append(settings);
     card.append(nav);
     if(this.error) card.append(this.node("div",this.error,"warn"));
     if(this.tab==="shopping") {
@@ -2109,6 +2118,78 @@ function shoppingProductReference(item,stock={},products={}){
   }
   return null;
 }
+function shoppingQuantityTitle(item){
+  const summary=String(item.summary||"").trim();
+  if(/^\d+(?:[.,]\d+)?\s*(?:[×x]\s*|(?:kg|g|ml|l|liter|stuks?|potten?|pakken?|zakken?|bakjes?)\b)/i.test(summary))return summary;
+  const lines=String(item.description||"").split(/\r?\n/).filter(l=>!/^Eetplanning-ID:/.test(l)&&!/^Groep:/i.test(l));
+  const note=(lines[0]||"").replace(/^(?:maandag|dinsdag|woensdag|donderdag|vrijdag|zaterdag|zondag)(?: en (?:maandag|dinsdag|woensdag|donderdag|vrijdag|zaterdag|zondag))?\s+–\s*/i,"").trim();
+  const auto=note.match(/^Automatische aanvulling:\s*(\d+)\s*[×x]\s*/i);
+  if(auto)return auto[1]+" × "+summary;
+  // Do not infer pack counts from recipe weights, partial packs or uncertain notes.
+  const quantity=note.match(/^(circa\s+|ca\.\s*)?(\d+(?:[.,]\d+)?)\s*(kg|g|ml|liter|l|stuks?|potten?|pakken?|zakken?|bakjes?|blikken?|flessen?|dozen?|verpakkingen?|duopacks?|el|tl)(?=\s|[;,.()]|$)/i);
+  if(!quantity)return summary;
+  const [,approx,num,unit]=quantity;
+  const count=/^(stuks?|potten?|pakken?|zakken?|bakjes?|blikken?|flessen?|dozen?|verpakkingen?|duopacks?)$/i.test(unit);
+  return (approx?"ca. ":"")+num+(count?" × ":" "+unit+" · ")+summary;
+}
+function renderCentralSettings(owner,body,a){
+  const n=(tag,text,cls)=>owner.node(tag,text,cls),button=(label,fn,disabled=false,cls="back")=>owner.button(label,fn,disabled,cls);
+  const root=n("div",undefined,"popup-results central-settings"),cats=a.categories||{},profiles=a.store_profiles||{},order=[...(a.category_order||[])].filter(id=>cats[id]);
+  const section=()=>n("section"),line=()=>n("div",undefined,"settings-line");
+  const field=(label,value,update,type="text")=>{const w=n("label",undefined,"stock-edit-field");w.append(n("span",label,"small"));const input=n("input");input.type=type;input.value=value??"";input.oninput=()=>update(input.value);w.append(input);return w;};
+  const choose=(label,options,value,update)=>{const w=n("label",undefined,"stock-edit-field"),s=n("select");s.setAttribute("aria-label",label);for(const [id,name] of options){const o=n("option",name);o.value=id;s.append(o);}s.value=value??"";s.onchange=()=>update(s.value);w.append(n("span",label,"small"),s);return w;};
+  const catOptions=order.map(id=>[id,cats[id].name]),profileOptions=Object.entries(profiles).map(([id,p])=>[id,p.name]);
+  const nav=line();
+  for(const [id,label] of [["categories","Categorieën"],["profiles","Winkelprofielen"]])nav.append(button(label,()=>{owner.settingsTab=id;owner.settingsDraft=null;owner.render();},false,"back"+((owner.settingsTab||"categories")===id?" active":"")));
+  root.append(nav);
+  const moved=(list,i,d)=>{const next=[...list];[next[i],next[i+d]]=[next[i+d],next[i]];return next;};
+  const call=async(op,payload,clear=false)=>{const ok=await owner.call(op,payload);if(ok&&clear){owner.settingsDraft=null;owner.render();}return ok;};
+  const categoryRow=(id,i,route,save,edit)=>{const cat=cats[id],row=line();row.classList.add("category-setting");row.style.setProperty("--cat",cat.color);const symbol=owner.icon(cat.icon);symbol.style.color=cat.color;
+    row.append(symbol,n("span",cat.name,"spacer"),button("↑",()=>save(moved(route,i,-1)),i===0,"step"),button("↓",()=>save(moved(route,i,1)),i===route.length-1,"step"));if(edit)row.append(button("Bewerk",edit));return row;};
+  if((owner.settingsTab||"categories")==="categories"){
+    root.append(n("div","Algemene volgorde · onafhankelijk van winkels","small"));
+    order.forEach((id,i)=>root.append(categoryRow(id,i,order,route=>call("set_category_order",{category_order:route}),()=>{owner.settingsDraft={type:"category",id,...cats[id],replacement:""};owner.render();})));
+    root.append(button("+ Categorie toevoegen",()=>{owner.settingsDraft={type:"category",name:"",icon:"tag-outline",color:"#78909c",replacement:""};owner.render();}));
+    const d=owner.settingsDraft;
+    if(d?.type==="category"){
+      const box=section();box.append(n("strong",d.id?"Categorie bewerken":"Nieuwe categorie"),field("Naam",d.name,v=>d.name=v),field("MDI-icoon",d.icon,v=>d.icon=v),field("Kleur",d.color,v=>d.color=v,"color"));
+      box.append(button("Opslaan",()=>call("upsert_category",{...(d.id?{category_id:d.id}:{}),name:d.name,icon:d.icon,color:d.color},true),false,"primary"),button("Annuleren",()=>{owner.settingsDraft=null;owner.render();}));
+      if(d.id)box.append(choose("Vervangende categorie",[["","Geen (alleen indien ongebruikt)"],...catOptions.filter(([id])=>id!==d.id)],d.replacement,v=>d.replacement=v),button("Categorie verwijderen",()=>{if(window.confirm("Categorie verwijderen?"))call("delete_category",{category_id:d.id,replacement_category_id:d.replacement||null},true);},order.length<=1,"danger"));
+      root.append(box);
+    }
+  }else{
+    const pid=profiles[owner.settingsProfile]?owner.settingsProfile:profiles[a.default_store_profile]?a.default_store_profile:profileOptions[0]?.[0],profile=profiles[pid];
+    if(profileOptions.length)root.append(choose("Winkelprofiel",profileOptions,pid,v=>{owner.settingsProfile=v;owner.settingsDraft=null;owner.settingsReplacement="";owner.render();}));
+    const add=line();add.append(button("+ Nieuw profiel",()=>{owner.settingsDraft={type:"profile",name:""};owner.render();}));
+    if(profile)add.append(button("Dupliceren",()=>{owner.settingsDraft={type:"profile",name:profile.name+" kopie",source:pid};owner.render();}),button("Hernoemen",()=>{owner.settingsDraft={type:"profile",id:pid,name:profile.name};owner.render();}));root.append(add);
+    if(owner.settingsDraft?.type==="profile"){
+      const d=owner.settingsDraft,box=section();box.append(field("Profielnaam",d.name,v=>d.name=v),button("Opslaan",()=>call("upsert_store_profile",{...(d.id?{profile_id:d.id}:{}),...(d.source?{duplicate_from:d.source}:{}),name:d.name},true),false,"primary"),button("Annuleren",()=>{owner.settingsDraft=null;owner.render();}));root.append(box);
+    }
+    if(profile){
+      root.append(button(pid===a.default_store_profile?"✓ Standaardprofiel":"Als standaard instellen",()=>call("set_default_store_profile",{profile_id:pid}),pid===a.default_store_profile));
+      const route=[...new Set([...(profile.category_order||[]),...order])].filter(id=>cats[id]);root.append(n("strong","Winkelvolgorde"));
+      route.forEach((id,i)=>root.append(categoryRow(id,i,route,next=>call("upsert_store_profile",{profile_id:pid,category_order:next}))));
+      const overrides=profile.overrides||{},targetName=key=>key.startsWith("product:")?a.products?.[key.slice(8)]?.name||key:key.slice(key.indexOf(":")+1);
+      const box=section();box.append(n("strong","Productafwijkingen"),n("div","Geldt alleen in dit profiel. 0 = normaal; lager eerst; 1000000 = als laatste.","small"));
+      for(const [target,o] of Object.entries(overrides)){
+        const row=line();row.append(n("span",targetName(target)+" · "+(cats[o.category_id]?.name||"Eigen categorie")+" · "+(o.position??"normaal"),"spacer"),button("Bewerk",()=>{owner.settingsDraft={type:"override",target,category_id:o.category_id||"",position:o.position??""};owner.render();}),button("×",()=>call("set_store_override",{profile_id:pid,target,category_id:null,position:null}),false,"step"));box.append(row);
+      }
+      box.append(button("+ Afwijking toevoegen",()=>{owner.settingsDraft={type:"override",target:"",category_id:"",position:""};owner.render();}));
+      const d=owner.settingsDraft;
+      if(d?.type==="override"){
+        const targets=[...Object.keys(a.stock||{}).map(id=>["stock:"+id,"Voorraad · "+id]),...Object.entries(a.products||{}).map(([id,p])=>["product:"+id,"Product · "+p.name])].sort((a,b)=>a[1].localeCompare(b[1],"nl"));
+        if(d.target&&!targets.some(([id])=>id===d.target))targets.unshift([d.target,targetName(d.target)]);
+        box.append(choose("Product",[["","Kies artikel"],...targets],d.target,v=>d.target=v),choose("Afwijkende categorie",[["","Eigen categorie"],...catOptions],d.category_id,v=>d.category_id=v),field("Positie (optioneel)",d.position,v=>d.position=v,"number"),
+          button("Opslaan",()=>call("set_store_override",{profile_id:pid,target:d.target,category_id:d.category_id||null,position:d.position===""?null:Number(d.position)},true),false,"primary"),button("Annuleren",()=>{owner.settingsDraft=null;owner.render();}));
+      }
+      root.append(box);
+      const del=section();del.append(n("strong","Profiel verwijderen"));
+      if(pid===a.default_store_profile&&profileOptions.length>1)del.append(choose("Nieuw standaardprofiel",[["","Kies profiel"],...profileOptions.filter(([id])=>id!==pid)],owner.settingsReplacement||"",v=>owner.settingsReplacement=v));
+      del.append(button("Verwijderen",()=>{if(window.confirm("Winkelprofiel verwijderen?"))call("delete_store_profile",{profile_id:pid,replacement_profile_id:owner.settingsReplacement||null},true);},false,"danger"));root.append(del);
+    }
+  }
+  body.append(root);
+}
 function centralCategoryName(a,id){return a.categories?.[id]?.name||null;}
 function centralCategoryId(a,name){return Object.keys(a.categories||{}).find(id=>a.categories[id].name===name)||null;}
 function homeCategoryNames(a){return (a.category_order||[]).map(id=>centralCategoryName(a,id)).filter(Boolean);}
@@ -2213,8 +2294,9 @@ class EetplanningShoppingCardEditor extends HTMLElement {
     const old=this._hass;this._hass=hass;
     const entity=this.config?.entity||"sensor.eetplanning_vandaag";
     if(!old||old.states[entity]!==hass.states[entity]){
-      const before=JSON.stringify(shoppingEditorRoute(this.config||{},old?.states[entity]?.attributes?.stock||{}));
-      const after=JSON.stringify(shoppingEditorRoute(this.config||{},hass.states[entity]?.attributes?.stock||{}));
+      const relevant=a=>[shoppingEditorRoute(this.config||{},a?.stock||{}),a?.store_profiles,a?.default_store_profile,a?.categories];
+      const before=JSON.stringify(relevant(old?.states[entity]?.attributes));
+      const after=JSON.stringify(relevant(hass.states[entity]?.attributes));
       if(!old||before!==after)this.render();
     }
   }
@@ -2252,7 +2334,7 @@ class EetplanningShoppingCardEditor extends HTMLElement {
       field("Actieve winkelronde (optioneel)","active_entity"),field("Sessiesensor (optioneel)","session_sensor"),field("Startscript (optioneel)","start_script"),field("Stopscript (optioneel)","stop_script"),
       field("Statiegeldstatus (optioneel)","deposit_entity"),field("Bon gescand-script (optioneel)","deposit_confirm_script"),field("Geen bon-script (optioneel)","deposit_skip_script"));
     const data=this._hass?.states[c.entity||"sensor.eetplanning_vandaag"]?.attributes||{};
-    const picker=(label,key,options,value)=>{const w=n("label",label),sel=n("select");for(const [id,name] of options){const opt=n("option",name);opt.value=id;sel.append(opt);}sel.value=value;sel.onchange=()=>this.emit({[key]:sel.value||undefined});w.append(sel);form.append(w);};
+    const picker=(label,key,options,value)=>{const w=n("label",label),sel=n("select");for(const [id,name] of options){const opt=n("option",name);opt.value=id;sel.append(opt);}sel.value=value;sel.onchange=()=>this.emit({[key]:sel.value});w.append(sel);form.append(w);};
     picker("Sorteermodus","sort_mode",[["store","Winkelvolgorde"],["home","Categorievolgorde"],["dish","Per gerecht"]],c.sort_mode||"store");
     const legacy=Boolean(c.category_order?.length||Object.keys(c.category_map||{}).length);
     picker("Winkelprofiel","profile_id",[["","Centraal standaardprofiel"],...(legacy?[["__legacy__","Bestaande lokale kaartvolgorde"]]:[]),...Object.entries(data.store_profiles||{}).map(([id,p])=>[id,p.name])],c.profile_id??(legacy?"__legacy__":""));
@@ -2378,7 +2460,7 @@ class EetplanningShoppingCard extends HTMLElement {
     const itemButton=(item,completed=false)=>{
       const b=button("",()=>this.action("todo","update_item",{item:item.uid,status:completed?"needs_action":"completed"},{entity_id:c.shopping_entity}),"item"+(completed?" done":""),!item.uid||!!this.error);
       b.setAttribute("role","checkbox");b.setAttribute("aria-checked",String(completed));b.append(icon(completed?"checkbox-marked":"checkbox-blank-outline"));
-      const label=node("div",undefined,"item-text");label.append(node("span",item.summary,"name"));
+      const label=node("div",undefined,"item-text");label.append(node("span",shoppingQuantityTitle(item),"name"));
       const note=String(item.description||"").split(/\r?\n/).filter(l=>!/^Eetplanning-ID: [a-f0-9]{32}$/.test(l)&&!/^Groep:\s*/i.test(l)&&l!=="Vaste boodschappen").join("\n").trim();
       const metadata=states[c.entity]?.attributes||{};
       const reference=shoppingProductReference(item,metadata.stock||{},metadata.products||{});
