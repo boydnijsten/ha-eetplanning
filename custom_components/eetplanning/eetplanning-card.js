@@ -84,6 +84,12 @@ const CATEGORY_LABELS={
   "Sauzen & kruiden":"Sauzen &\nkruiden","Overige favorieten":"Overige\nfavorieten",
   "Pasta & rijst":"Pasta &\nrijst"
 };
+function eetplanningCategoryMeta(name){
+  if(Object.prototype.hasOwnProperty.call(EETPLANNING_CATEGORIES,name))return EETPLANNING_CATEGORIES[name];
+  const colors=["#78909c","#67999a","#b68862","#9b83b9","#7c9f69","#b8839e"];
+  let hash=0;for(const c of name)hash=(hash*31+c.charCodeAt(0))>>>0;
+  return ["tag-outline",colors[hash%colors.length]];
+}
 function categoryOrder(name) {
   const key=name.trim().toLocaleLowerCase("nl");
   for(let i=0;i<CATEGORY_RANKS.length;i++){
@@ -797,12 +803,7 @@ class EetplanningCard extends HTMLElement {
     }
     return [...groups].sort(([a],[b])=>categoryOrder(a)-categoryOrder(b)||a.localeCompare(b,"nl")).map(([category,items])=>[category,items.sort(([a],[b])=>a.localeCompare(b,"nl"))]);
   }
-  categoryMeta(name) {
-    if(EETPLANNING_CATEGORIES[name]) return EETPLANNING_CATEGORIES[name];
-    const colors=["#78909c","#67999a","#b68862","#9b83b9","#7c9f69","#b8839e"];
-    let hash=0;for(const c of name) hash=(hash*31+c.charCodeAt(0))>>>0;
-    return ["tag-outline",colors[hash%colors.length]];
-  }
+  categoryMeta(name) {return eetplanningCategoryMeta(name);}
   stopCellarTimer(){if(this.cellarTimer!==null)clearTimeout(this.cellarTimer);this.cellarTimer=null;}
   touchCellar(){
     if(!this.autoCellar)return;
@@ -2031,9 +2032,81 @@ function shoppingRouteGroups(items,stock={},categoryMap={},route=[]){
   const rank=g=>{const i=route.findIndex(r=>norm(r)===norm(g));return i>=0?i:route.length+(g==="Onbekend"?9999:categoryOrder(g));};
   return [...groups].sort(([a],[b])=>rank(a)-rank(b)||a.localeCompare(b,"nl"));
 }
+function shoppingEditorRoute(config,stock={}){
+  const valid=v=>typeof v==="string"&&v.trim()&&v!=="Alle";
+  const values=[...(Array.isArray(config.category_order)?config.category_order:[]),...Object.values(stock).map(r=>r?.category).filter(valid),...Object.values(config.category_map||{}).filter(valid)];
+  const saved=(Array.isArray(config.category_order)?config.category_order:[]).filter(valid);
+  const known=[...new Set(values.filter(valid))];
+  const ordered=[...new Set(saved)];
+  return [...ordered,...known.filter(v=>!ordered.includes(v)).sort((a,b)=>categoryOrder(a)-categoryOrder(b)||a.localeCompare(b,"nl"))];
+}
+class EetplanningShoppingCardEditor extends HTMLElement {
+  constructor(){super();this.attachShadow({mode:"open"});}
+  setConfig(config){this.config={...config};this.render();}
+  set hass(hass){
+    const old=this._hass;this._hass=hass;
+    const entity=this.config?.entity||"sensor.eetplanning_vandaag";
+    if(!old||old.states[entity]!==hass.states[entity]){
+      const before=JSON.stringify(shoppingEditorRoute(this.config||{},old?.states[entity]?.attributes?.stock||{}));
+      const after=JSON.stringify(shoppingEditorRoute(this.config||{},hass.states[entity]?.attributes?.stock||{}));
+      if(!old||before!==after)this.render();
+    }
+  }
+  emit(changes){
+    this.config={...this.config,...changes};
+    this.dispatchEvent(new CustomEvent("config-changed",{detail:{config:{...this.config}},bubbles:true,composed:true}));this.render();
+  }
+  render(){
+    if(!this.config)return;
+    const c=this.config,stock=this._hass?.states[c.entity||"sensor.eetplanning_vandaag"]?.attributes?.stock||{};
+    const route=shoppingEditorRoute(c,stock);
+    const n=(tag,text,cls)=>{const el=document.createElement(tag);if(text!==undefined)el.textContent=text;if(cls)el.className=cls;return el;};
+    const css=n("style");css.textContent=`
+      :host{display:block;color:var(--primary-text-color);font:inherit}
+      .form{display:flex;flex-direction:column;gap:12px;padding:8px 0}
+      label{display:flex;flex-direction:column;gap:4px;font-size:13px;font-weight:500}
+      input,button{box-sizing:border-box;font:inherit;color:inherit;background:var(--secondary-background-color);border:1px solid var(--divider-color);border-radius:8px;min-height:44px;padding:8px}
+      input{width:100%}.hint{font-size:12px;color:var(--secondary-text-color);line-height:1.45}
+      .heading{font-weight:650;font-size:16px;margin-top:8px}
+      .route{display:flex;flex-direction:column;gap:5px}
+      .row{display:flex;align-items:center;gap:8px;padding:5px 8px;border-radius:10px;background:color-mix(in srgb,var(--cat) 16%,var(--card-background-color));border-left:3px solid var(--cat)}
+      .row ha-icon{color:var(--cat);--mdc-icon-size:22px}
+      .name{flex:1;min-width:0;overflow-wrap:anywhere;font-weight:550}
+      .num{font-size:12px;color:var(--secondary-text-color);min-width:18px}
+      .row button{width:42px;flex-shrink:0;cursor:pointer;padding:4px}
+      button:disabled{opacity:.35;cursor:default}
+      button:focus-visible{outline:2px solid var(--primary-color)}
+    `;
+    const form=n("div",undefined,"form");
+    const field=(label,key,fallback="")=>{
+      const wrap=n("label",label),input=n("input");input.value=c[key]??fallback;
+      input.onchange=()=>this.emit({[key]:input.value.trim()||fallback});wrap.append(input);return wrap;
+    };
+    form.append(field("Eetplanning-entiteit","entity","sensor.eetplanning_vandaag"),field("Boodschappenlijst","shopping_entity","todo.eetplanning_boodschappen"),
+      field("Actieve winkelronde (optioneel)","active_entity"),field("Sessiesensor (optioneel)","session_sensor"),field("Startscript (optioneel)","start_script"),field("Stopscript (optioneel)","stop_script"),
+      field("Statiegeldstatus (optioneel)","deposit_entity"),field("Bon gescand-script (optioneel)","deposit_confirm_script"),field("Geen bon-script (optioneel)","deposit_skip_script"));
+    form.append(n("div","Winkelvolgorde","heading"),n("div","Zet de categorieën in de volgorde waarin je door de winkel loopt. De bovenste categorie wordt als eerste getoond. Nieuwe categorieën verschijnen onder de ingestelde volgorde.","hint"));
+    const list=n("div",undefined,"route");
+    const move=(i,delta)=>{const j=i+delta;if(j<0||j>=route.length)return;const next=[...route];[next[i],next[j]]=[next[j],next[i]];this.emit({category_order:next});};
+    route.forEach((name,i)=>{
+      const [symbol,color]=eetplanningCategoryMeta(name),row=n("div",undefined,"row"),icon=n("ha-icon");
+      row.style.setProperty("--cat",color);icon.setAttribute("icon","mdi:"+symbol);
+      row.append(n("span",String(i+1),"num"),icon,n("span",name,"name"));
+      for(const [delta,label] of [[-1,"↑"],[1,"↓"]]){
+        const b=n("button",label);b.type="button";b.disabled=i+delta<0||i+delta>=route.length;b.setAttribute("aria-label",name+(delta<0?" omhoog":" omlaag"));b.onclick=()=>move(i,delta);row.append(b);
+      }
+      list.append(row);
+    });
+    if(!route.length)list.append(n("div","Nog geen categorieën beschikbaar uit de voorraad.","hint"));
+    form.append(list);
+    const reset=n("button","Standaardvolgorde herstellen");reset.type="button";reset.onclick=()=>this.emit({category_order:[]});form.append(reset);
+    this.shadowRoot.replaceChildren(css,form);
+  }
+}
 class EetplanningShoppingCard extends HTMLElement {
   constructor(){super();this.attachShadow({mode:"open"});this.items=null;this.request=0;this.loading=false;this.busy=false;this.error="";this.showDone=false;}
   static getStubConfig(){return {entity:"sensor.eetplanning_vandaag",shopping_entity:"todo.eetplanning_boodschappen"};}
+  static getConfigElement(){return document.createElement("eetplanning-shopping-card-editor");}
   setConfig(config){
     this.config={...EetplanningShoppingCard.getStubConfig(),...config};
     this.request++;this.items=null;this.loading=false;this.error="";this.showDone=false;
@@ -2091,6 +2164,9 @@ class EetplanningShoppingCard extends HTMLElement {
       .warning-title{display:flex;align-items:center;gap:8px;font-weight:650}.warning-title ha-icon{color:#e7a525}
       .progress{height:8px;border-radius:10px;overflow:hidden;background:var(--divider-color)}.progress>div{height:100%;background:var(--primary-color);transition:width .2s}
       .section{font-size:13px;font-weight:650;color:var(--secondary-text-color);margin:7px 0 0}.group{display:flex;flex-direction:column;gap:4px}
+      .category-header{display:flex;align-items:center;gap:8px;border-radius:10px;padding:9px 10px;margin:6px 0 1px;border-left:3px solid var(--cat);background:color-mix(in srgb,var(--cat) 18%,var(--card-background-color));color:var(--primary-text-color);font-size:14px;font-weight:650}
+      .category-header ha-icon{color:var(--cat);--mdc-icon-size:22px;flex-shrink:0}.category-header .category-name{flex:1;min-width:0;overflow-wrap:anywhere}.category-header .category-count{font-size:12px;color:var(--secondary-text-color)}
+      .group.categorized .item ha-icon{color:var(--cat)}
       .item{display:flex;align-items:center;gap:12px;text-align:left;width:100%;min-height:56px;background:var(--secondary-background-color)}
       .item ha-icon{--mdc-icon-size:26px;flex-shrink:0;color:var(--primary-color)}.item-text{min-width:0;display:flex;flex-direction:column;gap:3px;overflow-wrap:anywhere}
       .name{font-size:16px;font-weight:550;line-height:1.35}.note{font-size:12px;color:var(--secondary-text-color);line-height:1.35;white-space:pre-line}
@@ -2125,7 +2201,9 @@ class EetplanningShoppingCard extends HTMLElement {
       if(note&&!completed)label.append(node("span",note,"note"));b.append(label);return b;
     };
     for(const [name,items] of shoppingRouteGroups(open,states[c.entity]?.attributes?.stock||{},c.category_map||{},Array.isArray(c.category_order)?c.category_order:[])){
-      const group=node("div",undefined,"group");group.append(node("div",name+" · "+items.length,"section"));for(const item of items)group.append(itemButton(item));card.append(group);
+      const [symbol,color]=eetplanningCategoryMeta(name),group=node("div",undefined,"group categorized"),header=node("div",undefined,"category-header");
+      group.style.setProperty("--cat",color);header.append(icon(symbol),node("span",name,"category-name"),node("span",String(items.length),"category-count"));group.append(header);
+      for(const item of items)group.append(itemButton(item));card.append(group);
     }
     if(this.items&&!open.length)card.append(node("div","Alles afgevinkt!","section"));
     if(active&&done.length){
@@ -2137,6 +2215,7 @@ class EetplanningShoppingCard extends HTMLElement {
   }
 }
 
+if(!customElements.get("eetplanning-shopping-card-editor")) customElements.define("eetplanning-shopping-card-editor",EetplanningShoppingCardEditor);
 if(!customElements.get("eetplanning-shopping-card")) customElements.define("eetplanning-shopping-card",EetplanningShoppingCard);
 if(!customElements.get("eetplanning-card-editor")) customElements.define("eetplanning-card-editor",EetplanningCardEditor);
 if(!customElements.get("eetplanning-card")) customElements.define("eetplanning-card",EetplanningCard);
