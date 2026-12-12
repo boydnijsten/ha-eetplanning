@@ -2055,6 +2055,10 @@ function safeProductImage(value){
   if(typeof value!=="string"||!value)return null;
   try{const u=new URL(value);return u.protocol==="https:"&&!u.username&&!u.password?u.href:null;}catch{return null;}
 }
+function safeShoppingProductUrl(value){
+  if(typeof value!=="string"||!value)return null;
+  try{const u=new URL(value);return ["https:","http:"].includes(u.protocol)&&!u.username&&!u.password?u.href:null;}catch{return null;}
+}
 function shoppingProductReference(item,stock={},products={}){
   const norm=v=>String(v||"").trim().toLocaleLowerCase("nl").replace(/\s+/g," ");
   const money=v=>typeof v==="number"&&Number.isFinite(v)&&v>=0?v:null;
@@ -2081,7 +2085,7 @@ function shoppingProductReference(item,stock={},products={}){
     const displayName=p.product_text||p.name||"";
     const brand=p.brand&&!norm(displayName).includes(norm(p.brand))?p.brand:"";
     const details=[brand,displayName,size&&!norm(displayName).includes(norm(size))?size:""].filter(Boolean).join(" · ");
-    return {details,price:price??receipt,source:price!=null?"reference":receipt!=null?"receipt":null,imageUrl:safeProductImage(p.image_url)};
+    return {details,price:price??receipt,source:price!=null?"reference":receipt!=null?"receipt":null,imageUrl:safeProductImage(p.image_url),productUrl:safeShoppingProductUrl(p.product_url)};
   };
   if(candidates.length){
     const refs=candidates.map(reference);
@@ -2089,7 +2093,8 @@ function shoppingProductReference(item,stock={},products={}){
     const distinct=new Set(refs.map(r=>JSON.stringify([norm(r.details),r.price,r.source])));
     if(distinct.size===1){
       const images=[...new Set(refs.map(r=>r.imageUrl).filter(Boolean))];
-      return {...refs[0],imageUrl:images.length===1?images[0]:null};
+      const urls=[...new Set(refs.map(r=>r.productUrl).filter(Boolean))];
+      return {...refs[0],imageUrl:images.length===1?images[0]:null,productUrl:urls.length===1?urls[0]:null};
     }
     return null;
   }
@@ -2250,7 +2255,12 @@ class EetplanningShoppingCard extends HTMLElement {
       .group.categorized .item ha-icon{color:var(--cat)}
       .item{display:flex;align-items:center;gap:12px;text-align:left;width:100%;min-height:56px;background:var(--secondary-background-color)}
       .item ha-icon{--mdc-icon-size:26px;flex-shrink:0;color:var(--primary-color)}.item-text{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px;overflow-wrap:anywhere}.item-price{flex-shrink:0;display:flex;flex-direction:column;align-items:flex-end;gap:2px;white-space:nowrap;font-variant-numeric:tabular-nums}.item-price strong{font-size:15px;font-weight:650}.item-price small{font-size:10px;color:var(--secondary-text-color)}
+      .shopping-item-row{display:flex;align-items:center;gap:6px;background:var(--secondary-background-color);border-radius:10px}
+      .shopping-item-row .item{flex:1;min-width:0;width:auto;background:transparent}
+      .shopping-photo-link{display:flex;align-items:center;justify-content:center;flex:0 0 52px;min-height:56px;padding:4px;box-sizing:border-box;border-radius:8px;position:relative}
+      .shopping-photo-link:focus-visible{outline:2px solid var(--primary-color);outline-offset:-2px}
       .shopping-product-photo{width:48px;height:48px;flex:0 0 48px;object-fit:contain;background:#fff;border-radius:6px}
+      .shopping-photo-link .photo-link-indicator{position:absolute;bottom:2px;right:2px;background:var(--card-background-color);color:var(--primary-color);border-radius:4px;--mdc-icon-size:14px;padding:2px}
       .name{font-size:16px;font-weight:550;line-height:1.35}.note{font-size:12px;color:var(--secondary-text-color);line-height:1.35;white-space:pre-line}
       .done .name{text-decoration:line-through;color:var(--secondary-text-color)}.done{min-height:48px}.done-toggle{display:flex;align-items:center;justify-content:space-between;width:100%}
       .error{color:var(--error-color,#d44343);font-size:13px}.refresh{min-width:44px}.controls button{flex:1}
@@ -2282,9 +2292,17 @@ class EetplanningShoppingCard extends HTMLElement {
       const note=String(item.description||"").split(/\r?\n/).filter(l=>!/^Eetplanning-ID: [a-f0-9]{32}$/.test(l)&&!/^Groep:\s*/i.test(l)&&l!=="Vaste boodschappen").join("\n").trim();
       const metadata=states[c.entity]?.attributes||{};
       const reference=shoppingProductReference(item,metadata.stock||{},metadata.products||{});
+      let photoLink=null;
       if(reference?.imageUrl&&!completed){
         const photo=node("img",undefined,"shopping-product-photo");photo.alt="";photo.loading="lazy";photo.decoding="async";photo.referrerPolicy="no-referrer";
-        photo.onerror=()=>photo.remove();photo.src=reference.imageUrl;b.append(photo);
+        if(reference.productUrl){
+          photoLink=node("a",undefined,"shopping-photo-link");photoLink.href=reference.productUrl;photoLink.target="_blank";photoLink.rel="noopener noreferrer";
+          photoLink.setAttribute("aria-label","Open productpagina: "+item.summary);photoLink.title="Productpagina openen";
+          const indicator=icon("open-in-new");indicator.classList.add("photo-link-indicator");
+          photoLink.append(photo,indicator);
+          photo.onerror=()=>{photo.remove();};
+        }else{photo.onerror=()=>photo.remove();b.append(photo);}
+        photo.src=reference.imageUrl;
       }
       if(reference?.details&&reference.details.trim().toLocaleLowerCase("nl")!==String(item.summary||"").trim().toLocaleLowerCase("nl")&&!completed)label.append(node("span",reference.details,"note"));
       if(note&&!completed)label.append(node("span",note,"note"));b.append(label);
@@ -2292,6 +2310,7 @@ class EetplanningShoppingCard extends HTMLElement {
         const price=node("div",undefined,"item-price");price.append(node("strong",new Intl.NumberFormat("nl-NL",{style:"currency",currency:"EUR"}).format(reference.price)),node("small",reference.source==="receipt"?"bonprijs":"richtprijs"));
         price.title=reference.source==="receipt"?"Laatst bekende bonreferentie; geen actuele winkelprijs gegarandeerd":"Opgeslagen prijs per aankoopverpakking; geen actuele winkelprijs gegarandeerd";b.append(price);
       }
+      if(photoLink){const row=node("div",undefined,"shopping-item-row");row.append(b,photoLink);return row;}
       return b;
     };
     for(const [name,items] of shoppingRouteGroups(open,states[c.entity]?.attributes?.stock||{},c.category_map||{},Array.isArray(c.category_order)?c.category_order:[])){
