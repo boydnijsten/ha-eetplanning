@@ -9,6 +9,7 @@ from .const import CARD_URL, CONF_SHOPPING_ENTITY, DEFAULT_SHOPPING_ENTITY, DOMA
 from .storage import Database
 from .supermarkets.services import register as register_supermarkets
 from .model import recipe_details, CATEGORY_OPS, category_settings
+from .api_schema import describe
 
 OPS = ("upsert_recipe", "set_plan", "schedule_recipe", "take_planned_freezer", "swap_plan", "finish_meal", "add_freezer", "set_freezer_note", "consume_freezer", "set_preferences", "set_prep_task", "set_stock", "adjust_stock", "record_stock_use", "undo_inventory", "upsert_product", "add_product_to_stock", "delete_product", "delete_stock") + CATEGORY_OPS
 
@@ -54,6 +55,14 @@ async def async_setup(hass, config):
         except (ValueError, KeyError, TypeError) as err:
             raise HomeAssistantError(str(err)) from err
 
+    async def describe_actions(call):
+        # Static schemas only: works before the integration is configured.
+        payload = call.data.get("payload") or {}
+        try:
+            return describe(payload.get("action"))
+        except ValueError as err:
+            raise HomeAssistantError(str(err)) from err
+
     async def mutate(call):
         db = hass.data.get(DOMAIN)
         if db is None:
@@ -76,6 +85,8 @@ async def async_setup(hass, config):
                                  schema=vol.Schema({}), supports_response=SupportsResponse.ONLY)
     hass.services.async_register(DOMAIN, "get_recipe", get_recipe,
                                  schema=vol.Schema({vol.Required("payload"): dict}), supports_response=SupportsResponse.ONLY)
+    hass.services.async_register(DOMAIN, "describe_actions", describe_actions,
+                                 schema=vol.Schema({vol.Optional("payload"): dict}), supports_response=SupportsResponse.ONLY)
     for operation in OPS:
         hass.services.async_register(DOMAIN, operation, mutate,
                                      schema=vol.Schema({vol.Required("payload"): dict}),

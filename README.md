@@ -179,6 +179,7 @@ Every data-changing action in the table below accepts an optional `dry_run: true
 | Action | Payload and behavior |
 | --- | --- |
 | `get_data` | No payload. Returns the stored database as an action response. |
+| `describe_actions` | Optional `action` (action name). Without it, returns every action name with a short description; with it, returns that action's payload as a JSON Schema (draft 2020-12) plus a minimal example. Read-only, also works before the integration is configured. |
 | `get_supermarkets` | No payload. Returns provider IDs, capabilities and enabled state. |
 | `set_supermarket` | `supermarket` (e.g. `jumbo`), `enabled` (boolean). |
 | `upsert_store_profile` | Use `profile_id` with optional `supermarket` (enabled ID, or null to unlink). Omission preserves the link. |

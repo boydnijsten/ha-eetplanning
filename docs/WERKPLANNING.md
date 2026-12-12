@@ -42,6 +42,20 @@ Er zijn nog geen actieve gebruikers. Een release (ook v0.5.0) komt er alleen als
 
 **Klaar als:** elke actie uit `OPS` een `dry_run` ondersteunt, een test bewijst dat de opslag ongewijzigd blijft, en de eetplanningchat er via MCP mee kan testen.
 
+### 8. [ ] Beschrijvingen in `services.yaml` en README gelijktrekken met de code
+
+Bij het maken van de schema's (taak 6) bleek de tekst op een aantal plekken af te wijken van wat de code doet. De schema's in `api_schema.py` volgen de code. Pas de lopende tekst aan, of overleg als het gedrag zelf onlogisch is:
+
+- **`finish_meal`:** `portions` valt standaard terug op de geplande `planned_freezer_portions`, niet op 0. `date` is optioneel (standaard vandaag). `stock_usage` werkt alleen voor vandaag.
+- **`set_plan` en `schedule_recipe`:** `from_freezer`, `servings`, `planned_freezer_portions`, `stock_amounts` en `expected_stock_amounts` ontbreken in de README. Bij `schedule_recipe` is `expected` verplicht: weglaten geeft nu een onduidelijke KeyError. Dat moet een nette Nederlandse foutmelding worden.
+- **`set_stock` en `upsert_product`:** `category_id` wordt niet genoemd. De legacy-waarde `status` accepteert alleen `unknown` en `out`. Alleen een deel van de velden kan met `null` worden gewist, niet "optionele metadata" in het algemeen.
+- **`set_freezer_note`:** `note` weglaten wist de notitie ook.
+- **`set_prep_task` en `record_stock_use`:** `date` is optioneel en moet vandaag zijn.
+- **`set_shopping_category`:** `category_id` weglaten wist de koppeling. Bij `set_shopping_item_link` is `summary` verplicht, behalve als beide koppelingen `null` zijn.
+- **`upsert_recipe`:** `notes: null` wordt geweigerd, alleen een lege tekst wist de notities. Overweeg om `null` ook toe te staan.
+- **`upsert_category` en `upsert_store_profile`:** een leeg of `null` ID maakt een nieuw ID aan.
+- **README:** de actietabel mist `get_category_settings` en de categorie- en winkelprofielacties.
+
 ## Ontwerptaken
 
 De eigenaar heeft op 12 december 2026 akkoord gegeven op de richting van deze drie taken. Volg het ontwerp hieronder. Wijkt de code af van wat hier staat, of blijkt een keuze onhandig, overleg dan eerst met de eigenaar.
@@ -71,6 +85,8 @@ De eigenaar heeft op 12 december 2026 akkoord gegeven op de richting van deze dr
 **Klaar als:** er geen vaste locatielijst meer in de code staat, bestaande installaties na migratie precies dezelfde indeling tonen, en ChatGPT locaties kan beheren via de nieuwe acties.
 
 ### 6. [ ] Acties vindbaar en controleerbaar voor ChatGPT
+
+*Stand 12 dec: deel 1, 2 en 4 klaar. `describe_actions` dekt alle 37 acties (`api_schema.py`), `tests/test_api_schema.py` bewaakt dat elke actie een schema heeft en dat elk voorbeeld door `model.change()` komt. Deel 3 (`set_preferences` beperken) wacht op een uitlezing van de huidige sleutels in productie.*
 
 **Probleem.** Elke actie neemt een vrij `payload`-object. De velden staan alleen als lopende tekst in `services.yaml`, dus ChatGPT moet raden naar namen, typen en verplichte velden. `set_preferences` voegt bovendien willekeurige sleutels samen (`data["preferences"].update(...)`), dus een tikfout wordt ongemerkt opgeslagen.
 
