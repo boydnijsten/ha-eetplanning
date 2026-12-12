@@ -4,6 +4,11 @@ Kort verslag per werksessie: wat er gedaan is, wat getest is en wat openstaat. N
 
 Gebruikte termen: **gecommit** (staat op `main`), **CI** (geautomatiseerde tests in GitHub geslaagd), **getest in HA** (gecontroleerd in de echte Home Assistant van de eigenaar). Een release staat er alleen bij als die echt gepubliceerd is.
 
+## 12 december 2026 (release) – Claude (Claude Code)
+
+- **v0.5.0-beta.4** op verzoek van de eigenaar. Bevat alles sinds beta.3: taak 1, 2, 4, 5, 6 (deel 1, 2 en 4) en 8. Release notes in `release-notes/0.5.0-beta.4.md`. Pre-release, dus alleen zichtbaar met Pre-release aan in HACS.
+- Nog niet getest in de echte Home Assistant.
+
 ## 12 december 2026 (taak 5) – Claude (Claude Code)
 
 **Taak 5: persoonlijke keuzes naar centrale instellingen** (klaar, gecommit op `main`)
