@@ -4,6 +4,11 @@ Kort verslag per werksessie: wat er gedaan is, wat getest is en wat openstaat. N
 
 Gebruikte termen: **gecommit** (staat op `main`), **CI** (geautomatiseerde tests in GitHub geslaagd), **getest in HA** (gecontroleerd in de echte Home Assistant van de eigenaar). Een release staat er alleen bij als die echt gepubliceerd is.
 
+## 12 december 2026 (release beta.5) – Claude (Claude Code)
+
+- **v0.5.0-beta.5** op verzoek van de eigenaar. Bevat alleen de registratieknop die opvalt vanaf `meal_registration_from` (of altijd zonder tijd). Release notes in `release-notes/0.5.0-beta.5.md`.
+- Nog niet getest in de echte Home Assistant.
+
 ## 12 december 2026 (registratieknop) – Claude (Claude Code)
 
 - **Besluit eigenaar:** de knop "Maaltijd registreren" valt op vanaf `meal_registration_from`. Zonder ingevulde tijd valt hij altijd op. De instelling blijft centraal (advies Claude, spelregel 8); per kaart afwijken kan later.
