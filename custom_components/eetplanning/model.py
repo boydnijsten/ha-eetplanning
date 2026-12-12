@@ -165,6 +165,283 @@ def legacy_product(data, name):
     return product
 
 
+# Central category identities are independent of storage and store routes.
+CATEGORY_DEFAULTS = {
+    "Groente, fruit & aardappelen": ("carrot", "#619b72"),
+    "Vlees & vis": ("food-steak", "#ba765c"),
+    "Kaas & vleeswaren": ("cheese", "#bc8b38"),
+    "Brood & bakkerij": ("bread-slice-outline", "#b68862"),
+    "Ontbijt, beleg & houdbare zuivel": ("bread-slice-outline", "#b8839e"),
+    "Pasta, rijst & wereldkeuken": ("pasta", "#bc8b38"),
+    "Potten & blikken": ("food-variant", "#68945b"),
+    "Sauzen, kruiden & bakken": ("shaker-outline", "#ba765c"),
+    "Zuivel & boter": ("cup-outline", "#5b9eaa"),
+    "Dranken": ("cup-water", "#5b9eaa"),
+    "Huishouden & baby": ("home-outline", "#8b7ab8"),
+    "Snacks & snoep": ("cookie-outline", "#b88b48"),
+    "Diepvries": ("snowflake", "#5596c6"),
+    "Overig": ("dots-horizontal", "#8b939c"),
+}
+CATEGORY_OPS = ("upsert_category", "delete_category", "set_category_order",
+                "upsert_store_profile", "delete_store_profile", "set_default_store_profile",
+                "set_shopping_category", "set_shopping_item_link")
+
+
+def category_key(name):
+    return "cat-" + sha256(name.casefold().encode("utf-8")).hexdigest()[:24]
+
+
+def category_id_for(data, name, create=False):
+    cats = data.setdefault("categories", {})
+    name = string(name, 60)
+    if name.casefold() in ("alle", "onbekend"):
+        raise ValueError("Reserved category name")
+    for key, record in cats.items():
+        if record["name"].casefold() == name.casefold():
+            return key
+    if not create:
+        raise ValueError("Unknown category: " + name)
+    key = category_key(name)
+    if key in cats:
+        key = "cat-" + uuid4().hex
+    icon, color = CATEGORY_DEFAULTS.get(name, ("tag-outline", "#78909c"))
+    cats[key] = {"name": name, "icon": icon, "color": color}
+    data.setdefault("category_order", []).append(key)
+    return key
+
+
+def require_category(data, key):
+    key = string(key, 100)
+    if key not in data.get("categories", {}):
+        raise ValueError("Unknown category ID: " + key)
+    return key
+
+
+def category_order_ids(data, values, complete=False):
+    if not isinstance(values, list):
+        raise ValueError("category_order must be a list of IDs")
+    ids = [require_category(data, key) for key in values]
+    if len(ids) != len(set(ids)):
+        raise ValueError("Duplicate category ID")
+    if complete and set(ids) != set(data["categories"]):
+        raise ValueError("Include each category exactly once")
+    return ids
+
+
+def category_records(data):
+    for record in data.get("products", {}).values():
+        yield record
+    for record in data.get("stock", {}).values():
+        if isinstance(record, dict):
+            yield record
+
+
+def sync_category_records(data):
+    # The legacy name is retained for existing clients; IDs are stable references.
+    for record in category_records(data):
+        name = record.get("category")
+        if not name:
+            continue
+        key = category_id_for(data, name, create=True)
+        record["category"] = data["categories"][key]["name"]
+        record["category_id"] = key
+    for name in stock_names(data):
+        category_id_for(data, stock_record(data, name)["category"], create=True)
+    return data
+
+
+def migrate_categories(data):
+    if data.get("category_schema") == 1:
+        return data
+    data.setdefault("categories", {})
+    data.setdefault("category_order", [])
+    data.setdefault("store_profiles", {})
+    data.setdefault("default_store_profile", None)
+    data.setdefault("shopping_categories", {})
+    data.setdefault("shopping_item_links", {})
+    prefs = data.get("preferences", {})
+    route = prefs.get("shopping_category_order")
+    if isinstance(route, list) and route:
+        for name in route:
+            if isinstance(name, str) and name.strip():
+                category_id_for(data, name, create=True)
+    sync_category_records(data)
+    if not data["categories"]:
+        category_id_for(data, "Overig", create=True)
+    if isinstance(route, list) and route:
+        ids = list(dict.fromkeys(category_id_for(data, name) for name in route if isinstance(name, str) and name.strip()))
+        dairy = category_id_for(data, "Zuivel & boter", create=True)
+        breakfast = category_id_for(data, "Ontbijt, beleg & houdbare zuivel", create=True)
+        overrides = {}
+        # Confirmed eggs are a store-specific exception, never a global route rule.
+        for key, product in data.get("products", {}).items():
+            if product.get("stock_name") == "Eieren" or "eieren" in product.get("name", "").casefold():
+                product.update(category="Zuivel & boter", category_id=dairy)
+                overrides["product:" + key] = {"category_id": breakfast, "position": 1000000}
+        if "Eieren" in data.get("stock", {}):
+            record = data["stock"]["Eieren"]
+            if isinstance(record, dict):
+                record.update(category="Zuivel & boter", category_id=dairy)
+            overrides["stock:Eieren"] = {"category_id": breakfast, "position": 1000000}
+        data["store_profiles"]["jumbo-maasbracht"] = {"name": "Jumbo Maasbracht", "category_order": ids,
+            "overrides": overrides, "notes": deepcopy(prefs.get("shopping_route_notes", {}))}
+        data["default_store_profile"] = "jumbo-maasbracht"
+    # No store route determines the home order.
+    data["category_order"] = sorted(data["categories"], key=lambda k: data["categories"][k]["name"].casefold())
+    data["category_schema"] = 1
+    return data
+
+
+def category_settings(data):
+    return {key: deepcopy(data.get(key, default)) for key, default in
+            (("categories", {}), ("category_order", []), ("store_profiles", {}),
+             ("default_store_profile", None), ("shopping_categories", {}), ("shopping_item_links", {}))}
+
+
+def shopping_name(value):
+    return " ".join(string(value, 500).casefold().split())
+
+
+def validate_override_key(data, key):
+    key = string(key, 600)
+    kind, sep, value = key.partition(":")
+    if not sep or not value:
+        raise ValueError("Override key must be product:ID, stock:NAME or name:NAME")
+    if kind == "product" and value in data.get("products", {}):
+        return key
+    if kind == "stock" and value in stock_names(data):
+        return key
+    if kind == "name":
+        return "name:" + shopping_name(value)
+    raise ValueError("Unknown override target: " + key)
+
+
+def category_change(data, operation, p):
+    import re
+    cats, profiles = data["categories"], data["store_profiles"]
+    if operation == "upsert_category":
+        key = string(p.get("category_id") or "cat-" + uuid4().hex, 100)
+        old = cats.get(key, {})
+        name = string(p.get("name", old.get("name")), 60)
+        if name.casefold() in ("alle", "onbekend") or any(k != key and c["name"].casefold() == name.casefold() for k, c in cats.items()):
+            raise ValueError("Duplicate or reserved category name")
+        icon = string(p.get("icon", old.get("icon", "tag-outline")), 80).removeprefix("mdi:")
+        color = string(p.get("color", old.get("color", "#78909c")), 7)
+        if not re.fullmatch(r"[a-z0-9-]+", icon) or not re.fullmatch(r"#[0-9a-fA-F]{6}", color):
+            raise ValueError("Use an MDI icon and hex color")
+        if key not in cats:
+            data["category_order"].append(key)
+        elif name != old["name"]:
+            for record in category_records(data):
+                if record.get("category_id") == key or record.get("category") == old["name"]:
+                    record.update(category=name, category_id=key)
+            # Old undo snapshots must not restore a renamed category.
+            for action in data.get("undo_log", {}).values():
+                if action.get("type") != "freezer" and any(isinstance(action.get(k), dict) and action[k].get("category") == old["name"] for k in ("before", "after")):
+                    action["invalidated"] = True
+        cats[key] = {"name": name, "icon": icon, "color": color}
+    elif operation == "set_category_order":
+        data["category_order"] = category_order_ids(data, p["category_order"], complete=True)
+    elif operation == "delete_category":
+        key = require_category(data, p["category_id"])
+        replacement = p.get("replacement_category_id")
+        used = any(record.get("category_id") == key or record.get("category") == cats[key]["name"] for record in category_records(data))
+        used = used or any(stock_record(data, n)["category"] == cats[key]["name"] for n in stock_names(data))
+        used = used or key in data["shopping_categories"].values() or any(key in v["category_order"] or any(o.get("category_id") == key for o in v["overrides"].values()) for v in profiles.values())
+        if used or replacement is not None:
+            replacement = require_category(data, replacement)
+            if replacement == key:
+                raise ValueError("Choose a different replacement category")
+        if len(cats) == 1:
+            raise ValueError("Keep at least one category")
+        if replacement:
+            for n in stock_names(data):
+                if stock_record(data, n)["category"] == cats[key]["name"]:
+                    record = stock_record(data, n)
+                    record.update(category=cats[replacement]["name"], category_id=replacement)
+                    data.setdefault("stock", {})[n] = record
+            for record in category_records(data):
+                if record.get("category_id") == key or record.get("category") == cats[key]["name"]:
+                    record.update(category=cats[replacement]["name"], category_id=replacement)
+            for name, value in list(data["shopping_categories"].items()):
+                if value == key:
+                    data["shopping_categories"][name] = replacement
+            for v in profiles.values():
+                v["category_order"] = list(dict.fromkeys(replacement if x == key else x for x in v["category_order"]))
+                for o in v["overrides"].values():
+                    if o.get("category_id") == key:
+                        o["category_id"] = replacement
+            for action in data.get("undo_log", {}).values():
+                if action.get("type") != "freezer" and any(isinstance(action.get(k), dict) and action[k].get("category") == cats[key]["name"] for k in ("before", "after")):
+                    action["invalidated"] = True
+        data["category_order"].remove(key)
+        del cats[key]
+    elif operation == "upsert_store_profile":
+        key = string(p.get("profile_id") or "store-" + uuid4().hex, 100)
+        source = p.get("duplicate_from")
+        if source is not None and (source not in profiles or key in profiles):
+            raise ValueError("Choose an existing source and a new profile ID")
+        old = deepcopy(profiles.get(source if source is not None else key, {}))
+        name = string(p.get("name", old.get("name")), 100)
+        if any(k != key and v["name"].casefold() == name.casefold() for k, v in profiles.items()):
+            raise ValueError("Duplicate profile name")
+        order = category_order_ids(data, p.get("category_order", old.get("category_order", data["category_order"])))
+        overrides = deepcopy(old.get("overrides", {}))
+        if "overrides" in p:
+            if not isinstance(p["overrides"], dict):
+                raise ValueError("Overrides must be an object")
+            overrides = {}
+            for target, value in p["overrides"].items():
+                target = validate_override_key(data, target)
+                if target in overrides or not isinstance(value, dict):
+                    raise ValueError("Duplicate or invalid override")
+                category = value.get("category_id")
+                position = value.get("position")
+                if category is not None:
+                    category = require_category(data, category)
+                if position is not None:
+                    position = integer(position, -1000000, 1000000)
+                if category is not None or position is not None:
+                    overrides[target] = {"category_id": category, "position": position}
+        profiles[key] = {"name": name, "category_order": order, "overrides": overrides, "notes": deepcopy(old.get("notes", {}))}
+        if data.get("default_store_profile") is None:
+            data["default_store_profile"] = key
+    elif operation == "delete_store_profile":
+        key = string(p["profile_id"], 100)
+        if key not in profiles:
+            raise ValueError("Unknown profile")
+        if data.get("default_store_profile") == key:
+            replacement = p.get("replacement_profile_id")
+            if replacement is not None and (replacement == key or replacement not in profiles):
+                raise ValueError("Unknown replacement profile")
+            if len(profiles) > 1 and replacement is None:
+                raise ValueError("Select a replacement default profile")
+            data["default_store_profile"] = replacement
+        del profiles[key]
+    elif operation == "set_default_store_profile":
+        key = string(p["profile_id"], 100)
+        if key not in profiles:
+            raise ValueError("Unknown profile")
+        data["default_store_profile"] = key
+    elif operation == "set_shopping_category":
+        name = shopping_name(p["name"])
+        if p.get("category_id") is None:
+            data["shopping_categories"].pop(name, None)
+        else:
+            data["shopping_categories"][name] = require_category(data, p["category_id"])
+    elif operation == "set_shopping_item_link":
+        uid = string(p["uid"], 200)
+        product, stock = p.get("product_id"), p.get("stock_name")
+        if product is not None and product not in data.get("products", {}):
+            raise ValueError("Unknown product ID")
+        if stock is not None and stock not in stock_names(data):
+            raise ValueError("Unknown stock article")
+        if product is None and stock is None:
+            data["shopping_item_links"].pop(uid, None)
+        else:
+            data["shopping_item_links"][uid] = {"summary": string(p["summary"], 500), "product_id": product, "stock_name": stock}
+
+
 def migrate(current):
     """One-time, idempotent migration. Preserve stock keys and all old data."""
     data = deepcopy(current)
@@ -178,7 +455,7 @@ def migrate(current):
                 item.setdefault("note", value.strip())
                 del notes[key]
     if data.get("product_schema") == 1:
-        return data
+        return migrate_categories(data)
     products = data.setdefault("products", {})
     prefs = data.get("preferences", {})
     stock = data.get("stock", {})
@@ -236,7 +513,7 @@ def migrate(current):
             if isinstance(record, dict) and (explicit or clause):
                 record.setdefault("minimum_locked", True)
     data["product_schema"] = 1
-    return data
+    return migrate_categories(data)
 
 
 def product_record(data, product_id):
@@ -350,6 +627,11 @@ def delete_product(data, p):
                 for field in PRODUCT_METADATA:
                     raw[field] = None
     del data["products"][key]
+    for profile in data.get("store_profiles", {}).values():
+        profile["overrides"].pop("product:" + key, None)
+    for link in data.get("shopping_item_links", {}).values():
+        if link.get("product_id") == key:
+            link["product_id"] = None
     # Keep ingredients and stock links intact when a library product is deleted.
     for recipe in data.get("recipes", {}).values():
         for row in recipe.get("ingredient_amounts", []):
@@ -409,6 +691,11 @@ def delete_stock(data, p, today):
         if action.get("type") != "freezer" and action.get("key") == name:
             action["invalidated"] = True
     data.setdefault("stock", {}).pop(name, None)
+    for profile in data.get("store_profiles", {}).values():
+        profile["overrides"].pop("stock:" + name, None)
+    for link in data.get("shopping_item_links", {}).values():
+        if link.get("stock_name") == name:
+            link["stock_name"] = None
 
 
 def rename_stock(data, name, new_name):
@@ -421,6 +708,13 @@ def rename_stock(data, name, new_name):
     if name not in stock:
         raise ValueError("Unknown stock article")
     stock[new_name] = stock.pop(name)
+    for profile in data.get("store_profiles", {}).values():
+        overrides = profile["overrides"]
+        if "stock:" + name in overrides:
+            overrides["stock:" + new_name] = overrides.pop("stock:" + name)
+    for link in data.get("shopping_item_links", {}).values():
+        if link.get("stock_name") == name:
+            link["stock_name"] = new_name
     ledger = data.get("replenishment_ledger", {})
     if name in ledger and new_name not in ledger:
         ledger[new_name] = ledger.pop(name)
@@ -680,13 +974,17 @@ def recipe_stock(data, entry):
 
 def change(current, operation, p, today):
     """Validate and apply to a copy. Invalid calls leave the original intact."""
-    data = migrate(current) if current.get("product_schema") != 1 else deepcopy(current)
+    data = migrate(current) if current.get("product_schema") != 1 or current.get("category_schema") != 1 else deepcopy(current)
+    if operation in ("set_stock", "upsert_product") and "category_id" in p:
+        p = {**p, "category": data["categories"][require_category(data, p["category_id"])]["name"]}
     undo_id = p.get("undo_id") if operation in ("adjust_stock", "record_stock_use", "consume_freezer") else None
     if undo_id is not None:
         undo_id = string(undo_id, 64)
         if undo_id in data.get("undo_log", {}):
             raise ValueError("This action was already recorded")
-    if operation == "undo_inventory":
+    if operation in CATEGORY_OPS:
+        category_change(data, operation, p)
+    elif operation == "undo_inventory":
         token = string(p["undo_id"], 64)
         log = data.get("undo_log", {})
         action = log.get(token)
@@ -1142,7 +1440,7 @@ def change(current, operation, p, today):
         log[undo_id] = record
         while len(log) > 200:
             del log[next(iter(log))]
-    return data
+    return sync_category_records(data)
 
 
 def ingredient_rows(value):
@@ -1257,6 +1555,7 @@ def snapshot(data, today, after_dinner=False):
     stock = {name: priced_stock(data, name) for name in stock_names(data)}
     products = {key: product_view(product) for key, product in data.get("products", {}).items()}
     for name, record in stock.items():
+        record["category_id"] = next((k for k, c in data.get("categories", {}).items() if c["name"] == record["category"]), None)
         record["product_ids"] = [key for key, product in products.items() if product.get("stock_name") == name]
     favorites = list(dict.fromkeys([*stock, *[x for x in preferences.get("shopping_favorites", []) if isinstance(x, str)]]))
     history_stats = {}
@@ -1282,7 +1581,7 @@ def snapshot(data, today, after_dinner=False):
                 **history_stats.get(key, {"last_registered": None, "times_registered": 0, "eaten_recently": dict(empty_counts)}),
                 **freezer_stats.get(key, {"freezer_portions": 0, "freezer_available": 0})}
                for key, r in data["recipes"].items()]
-    return {"stock": stock, "products": products, "shopping_favorites": favorites,
+    return {"stock": stock, "products": products, "shopping_favorites": favorites, **category_settings(data),
             "recipe_catalog": catalog,
             "schedule": {when: {"name": data["recipes"].get(entry.get("recipe_id"), {}).get("name") or entry.get("label"),
                                 "plan_identity": plan_identity(entry), **portion_plan(entry), "from_freezer": bool(entry.get("from_freezer")), "freezer_taken": bool(entry.get("freezer_taken")), "freezer_allocations": deepcopy(entry.get("freezer_allocations", [])), "stock_amounts": deepcopy(entry.get("stock_amounts", {})), "started": plan_started(entry), "done": when in data["history"]}

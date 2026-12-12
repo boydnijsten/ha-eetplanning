@@ -1,4 +1,4 @@
-const EETPLANNING_CARD_VERSION = "0.3.8";
+const EETPLANNING_CARD_VERSION = "0.4.0";
 const RECIPE_RATING_FILTERS=[["","Alle beoordelingen"],["5","5 sterren"],["4","4+ sterren"],["3","3+ sterren"],["2","2+ sterren"],["1","1+ sterren"],["unrated","Nog niet beoordeeld"]];
 function recipeRatingMatches(rating,filter){
   if(!filter)return true;

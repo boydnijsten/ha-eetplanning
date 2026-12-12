@@ -164,3 +164,79 @@ take_planned_freezer:
       required: true
       selector:
         object:
+
+get_category_settings:
+  name: Get category and store settings
+  description: Read central categories, home order, store profiles, default profile and shopping links.
+
+upsert_category:
+  name: upsert category
+  description: "Payload: category_id (optional for new), name, icon (MDI slug), color (#RRGGBB). Stable ID; unique name."
+  fields:
+    payload:
+      required: true
+      selector:
+        object:
+
+delete_category:
+  name: delete category
+  description: "Payload: category_id, replacement_category_id (required if used)."
+  fields:
+    payload:
+      required: true
+      selector:
+        object:
+
+set_category_order:
+  name: set category order
+  description: "Payload: category_order: all central category IDs in desired home order, exactly once."
+  fields:
+    payload:
+      required: true
+      selector:
+        object:
+
+upsert_store_profile:
+  name: upsert store profile
+  description: "Payload: profile_id (optional for new), name, optional duplicate_from, category_order (category IDs), overrides (object: product:ID, stock:NAME or name:NAME -> category_id and/or position integer; lower first; 1000000 last). Omitted fields retained; overrides replaces complete map."
+  fields:
+    payload:
+      required: true
+      selector:
+        object:
+
+delete_store_profile:
+  name: delete store profile
+  description: "Payload: profile_id, replacement_profile_id required when deleting the default and other profiles exist."
+  fields:
+    payload:
+      required: true
+      selector:
+        object:
+
+set_default_store_profile:
+  name: set default store profile
+  description: "Payload: profile_id (existing)."
+  fields:
+    payload:
+      required: true
+      selector:
+        object:
+
+set_shopping_category:
+  name: set shopping category
+  description: "Payload: name (exact shopping summary), category_id (existing ID or null to clear)."
+  fields:
+    payload:
+      required: true
+      selector:
+        object:
+
+set_shopping_item_link:
+  name: set shopping item link
+  description: "Payload: uid, summary (exact current summary), optional product_id and stock_name. Both null clears link. Does not mutate todo."
+  fields:
+    payload:
+      required: true
+      selector:
+        object:

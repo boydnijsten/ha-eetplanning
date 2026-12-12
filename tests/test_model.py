@@ -70,6 +70,42 @@ class ModelTests(unittest.TestCase):
         self.assertNotIn(later, result["plan"])
         self.assertEqual(result["plan"][self.today]["recipe_id"], "demo")
 
+    def test_central_categories_and_store_profiles(self):
+        data = model.change(self.data, "upsert_category", {"category_id": "dairy", "name": "Dairy", "color": "#123456"}, self.today)
+        data = model.change(data, "upsert_category", {"category_id": "breakfast", "name": "Breakfast"}, self.today)
+        data = model.change(data, "upsert_product", {"product_id": "eggs", "name": "Eggs", "category_id": "dairy"}, self.today)
+        data = model.change(data, "upsert_store_profile", {"profile_id": "shop", "name": "Shop", "category_order": ["breakfast", "dairy"], "overrides": {"product:eggs": {"category_id": "breakfast", "position": 1000000}}}, self.today)
+        home = data["category_order"][:]
+        self.assertEqual(data["products"]["eggs"]["category_id"], "dairy")
+        self.assertEqual(data["store_profiles"]["shop"]["overrides"]["product:eggs"]["category_id"], "breakfast")
+        self.assertEqual(data["category_order"], home)
+        with self.assertRaises(ValueError):
+            model.change(data, "upsert_category", {"name": "dAIRY"}, self.today)
+        with self.assertRaises(ValueError):
+            model.change(data, "upsert_store_profile", {"profile_id": "shop", "category_order": ["dairy", "dairy"]}, self.today)
+        with self.assertRaises(ValueError):
+            model.change(data, "delete_category", {"category_id": "dairy"}, self.today)
+        renamed = model.change(data, "upsert_category", {"category_id": "dairy", "name": "New Dairy"}, self.today)
+        self.assertEqual(renamed["products"]["eggs"]["category_id"], "dairy")
+        self.assertEqual(renamed["products"]["eggs"]["category"], "New Dairy")
+        deleted = model.change(renamed, "delete_category", {"category_id": "dairy", "replacement_category_id": "breakfast"}, self.today)
+        self.assertEqual(deleted["products"]["eggs"]["category_id"], "breakfast")
+        self.assertNotIn("dairy", deleted["store_profiles"]["shop"]["category_order"])
+        self.assertEqual(model.migrate(deleted), deleted)
+
+    def test_store_migration_eggs(self):
+        data = model.empty()
+        data["preferences"]["shopping_category_order"] = ["Ontbijt, beleg & houdbare zuivel", "Pasta, rijst & wereldkeuken", "Zuivel & boter", "Diepvries"]
+        data["products"]["egg"] = {"name": "Eieren", "category": "Ontbijt, beleg & houdbare zuivel", "stock_name": "Eieren", "image_url": "https://example.com/photo.png"}
+        migrated = model.migrate(data)
+        egg = migrated["products"]["egg"]
+        self.assertEqual(egg["category"], "Zuivel & boter")
+        self.assertEqual(egg["image_url"], data["products"]["egg"]["image_url"])
+        profile = migrated["store_profiles"]["jumbo-maasbracht"]
+        self.assertEqual(profile["overrides"]["product:egg"]["position"], 1000000)
+        self.assertEqual(migrated["categories"][profile["overrides"]["product:egg"]["category_id"]]["name"], "Ontbijt, beleg & houdbare zuivel")
+        self.assertEqual(model.migrate(migrated), migrated)
+
     def test_library_product_image_url(self):
         image = "https://www.jumbo.com/dam-images/example.png"
         data = model.change(self.data, "upsert_product", {"product_id": "photo", "name": "Example", "image_url": image}, self.today)

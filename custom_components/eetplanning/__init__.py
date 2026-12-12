@@ -7,9 +7,9 @@ from homeassistant.core import SupportsResponse
 from homeassistant.exceptions import HomeAssistantError
 from .const import DOMAIN, CARD_URL
 from .storage import Database
-from .model import recipe_details
+from .model import recipe_details, CATEGORY_OPS, category_settings
 
-OPS = ("upsert_recipe", "set_plan", "schedule_recipe", "take_planned_freezer", "swap_plan", "finish_meal", "add_freezer", "set_freezer_note", "consume_freezer", "set_preferences", "set_prep_task", "set_stock", "adjust_stock", "record_stock_use", "undo_inventory", "upsert_product", "add_product_to_stock", "delete_product", "delete_stock")
+OPS = ("upsert_recipe", "set_plan", "schedule_recipe", "take_planned_freezer", "swap_plan", "finish_meal", "add_freezer", "set_freezer_note", "consume_freezer", "set_preferences", "set_prep_task", "set_stock", "adjust_stock", "record_stock_use", "undo_inventory", "upsert_product", "add_product_to_stock", "delete_product", "delete_stock") + CATEGORY_OPS
 
 
 class CardView(HomeAssistantView):
@@ -38,6 +38,12 @@ async def async_setup(hass, config):
             raise HomeAssistantError("Configure Eetplanning first")
         return db.get_data()
 
+    async def get_category_settings(call):
+        db = hass.data.get(DOMAIN)
+        if db is None:
+            raise HomeAssistantError("Configure Eetplanning first")
+        return category_settings(db.get_data())
+
     async def get_recipe(call):
         db = hass.data.get(DOMAIN)
         if db is None:
@@ -57,6 +63,8 @@ async def async_setup(hass, config):
             raise HomeAssistantError(str(err)) from err
 
     hass.services.async_register(DOMAIN, "get_data", get_data,
+                                 schema=vol.Schema({}), supports_response=SupportsResponse.ONLY)
+    hass.services.async_register(DOMAIN, "get_category_settings", get_category_settings,
                                  schema=vol.Schema({}), supports_response=SupportsResponse.ONLY)
     hass.services.async_register(DOMAIN, "get_recipe", get_recipe,
                                  schema=vol.Schema({vol.Required("payload"): dict}), supports_response=SupportsResponse.ONLY)
