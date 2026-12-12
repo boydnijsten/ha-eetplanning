@@ -1,5 +1,6 @@
 """Offline checks for provider, lookup and commit logic using only the standard library."""
 import json
+from contextlib import asynccontextmanager
 from copy import deepcopy
 from pathlib import Path
 import sys
@@ -30,19 +31,10 @@ def page(**override):
 
 
 class Response:
-    content_type = "text/html"
-
     def __init__(self, body=None, status=200, location=None):
         self.body = (body if body is not None else page()).encode()
         self.status = status
-        self.content = self
-        self.headers = {"Location": location}
-
-    async def __aenter__(self):
-        return self
-
-    async def __aexit__(self, *exc):
-        pass
+        self.headers = {"Location": location, "Content-Type": "text/html; charset=UTF-8"}
 
     async def iter_chunked(self, size):
         for i in range(0, len(self.body), size):
@@ -54,11 +46,11 @@ class Session:
         self.responses = iter(responses)
         self.urls = []
 
-    def get(self, url, *, allow_redirects, headers, timeout):
-        assert not allow_redirects
-        assert "text/html" in headers["Accept"] and "nl-NL" in headers["Accept-Language"]
+    @asynccontextmanager
+    async def __call__(self, url):
         self.urls.append(url)
-        return next(self.responses, Response())
+        response = next(self.responses, Response())
+        yield response.status, response.headers, response.iter_chunked(65536)
 
 
 class JumboTests(unittest.TestCase):

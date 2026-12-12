@@ -1,7 +1,7 @@
 {
   "domain": "eetplanning",
   "name": "Eetplanning",
-  "version": "0.5.0-beta.2",
+  "version": "0.5.0-beta.3",
   "config_flow": true,
   "documentation": "https://github.com/boydnijsten/ha-eetplanning",
   "issue_tracker": "https://github.com/boydnijsten/ha-eetplanning/issues",
@@ -10,6 +10,9 @@
   ],
   "dependencies": [
     "http"
+  ],
+  "requirements": [
+    "h2==4.4.1"
   ],
   "iot_class": "local_push",
   "integration_type": "service"

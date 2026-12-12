@@ -265,7 +265,7 @@ set_supermarket:
 
 lookup_product:
   name: Supermarktproduct bekijken
-  description: "Payload: product_url (HTTPS-productlink), of product_id van een bestaand product met link. Geef beide voor een bestaand product zonder link. Leest de openbare pagina. Retourneert product, changes, matches en bij wijzigingen een preview_id voor 10 minuten. Slaat niets op. Controleer identiteit en verpakking vóór import_product of refresh_product."
+  description: "Payload: product_url (HTTPS-productlink), of product_id van een bestaand product met link. Geef beide voor een bestaand product zonder link. Leest de openbare pagina. Retourneert product, changes, matches, http_version en bij wijzigingen een preview_id voor 10 minuten. Slaat niets op. Controleer identiteit en verpakking vóór import_product of refresh_product."
   fields:
     payload:
       required: true
