@@ -1,5 +1,6 @@
 """Dashboard state; the full database is read through get_data."""
 from homeassistant.components.sensor import SensorEntity
+from homeassistant.const import MATCH_ALL
 from homeassistant.core import callback
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.event import async_track_time_change
@@ -15,6 +16,13 @@ class BaseSensor(SensorEntity):
 
     def __init__(self, db):
         self.db = db
+        self._cached = None
+
+    def _view(self):
+        # One snapshot per state write instead of one per property.
+        if self._cached is None:
+            self._cached = self.db.view()
+        return self._cached
 
     async def async_added_to_hass(self):
         await super().async_added_to_hass()
@@ -23,6 +31,7 @@ class BaseSensor(SensorEntity):
 
     @callback
     def _refresh(self, *_):
+        self._cached = None
         self.async_write_ha_state()
 
 
@@ -30,14 +39,16 @@ class MealSensor(BaseSensor):
     _attr_name = "Eetplanning vandaag"
     _attr_unique_id = "eetplanning_today"
     _attr_icon = "mdi:silverware-fork-knife"
+    # The full dashboard view far exceeds the recorder's attribute limit; dashboards read it live.
+    _unrecorded_attributes = frozenset({MATCH_ALL})
 
     @property
     def native_value(self):
-        return (self.db.view()["today"]["name"] or "Niet gepland")[:255]
+        return (self._view()["today"]["name"] or "Niet gepland")[:255]
 
     @property
     def extra_state_attributes(self):
-        return self.db.view()
+        return self._view()
 
 
 class ExpiringSensor(BaseSensor):
@@ -48,8 +59,8 @@ class ExpiringSensor(BaseSensor):
 
     @property
     def native_value(self):
-        return sum(x["portions"] for x in self.db.view()["expiring"])
+        return sum(x["portions"] for x in self._view()["expiring"])
 
     @property
     def extra_state_attributes(self):
-        return {"batches": self.db.view()["expiring"]}
+        return {"batches": self._view()["expiring"]}
