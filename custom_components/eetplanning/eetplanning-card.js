@@ -2045,6 +2045,48 @@ class EetplanningRecipesCard extends EetplanningCard {
   getCardSize(){return 5;}
   getGridOptions(){return {columns:"full",rows:"auto"};}
 }
+function shoppingProductReference(item,stock={},products={}){
+  const norm=v=>String(v||"").trim().toLocaleLowerCase("nl").replace(/\s+/g," ");
+  const money=v=>typeof v==="number"&&Number.isFinite(v)&&v>=0?v:null;
+  const summary=norm(item.summary),[generic,...parts]=summary.split(" – "),suffix=parts.join(" – ");
+  const conditional=suffix==="indien nodig";
+  const specific=suffix&&!conditional;
+  const key=conditional?generic:summary;
+  const records=Object.values(products).filter(p=>p&&typeof p==="object");
+  const names=p=>[p.name,p.product_text,...(Array.isArray(p.receipt_aliases)?p.receipt_aliases:[])].filter(Boolean).map(norm);
+  const exact=records.filter(p=>names(p).includes(key));
+  const stockNames=Object.keys(stock).filter(n=>norm(n)===(specific?generic:key));
+  const article=stockNames.length===1?stock[stockNames[0]]:null;
+  const linked=stockNames.length===1?records.filter(p=>p.stock_name===stockNames[0]):[];
+  // A suffix can identify a different pack or brand. Never discard it just to find a price.
+  const matchesSuffix=p=>{
+    const tokens=suffix.split(" ").filter(Boolean);
+    const hay=norm([p.name,p.brand,p.product_text,p.receipt_size_text,p.package_size!=null?p.package_size+" "+(p.unit||""):""].filter(Boolean).join(" "));
+    return tokens.every(t=>hay.includes(t));
+  };
+  const candidates=exact.length?exact:specific?linked.filter(matchesSuffix):linked;
+  const reference=p=>{
+    const price=money(p.package_price),receipt=money(p.receipt_reference_price);
+    const size=p.receipt_size_text||((p.package_size!=null&&p.unit&&!["stuk","pak","pot","bakje","verpakking","zak","fles","blik","doos"].includes(p.unit))?stockFmt(p.package_size)+" "+p.unit:"");
+    const displayName=p.product_text||p.name||"";
+    const brand=p.brand&&!norm(displayName).includes(norm(p.brand))?p.brand:"";
+    const details=[brand,displayName,size&&!norm(displayName).includes(norm(size))?size:""].filter(Boolean).join(" · ");
+    return {details,price:price??receipt,source:price!=null?"reference":receipt!=null?"receipt":null};
+  };
+  if(candidates.length){
+    const refs=candidates.map(reference);
+    // Duplicate library records may describe the same item. Only collapse equivalent references.
+    const distinct=new Set(refs.map(r=>JSON.stringify([norm(r.details),r.price,r.source])));
+    if(distinct.size===1)return refs[0];
+    return null;
+  }
+  if(!specific&&article&&linked.length===0){
+    const price=money(article.package_price);
+    const details=[article.brand&&!norm(article.product_text).includes(norm(article.brand))?article.brand:"",article.product_text].filter(Boolean).join(" · ");
+    return details||price!=null?{details,price,source:price!=null?"reference":null}:null;
+  }
+  return null;
+}
 function shoppingRouteGroups(items,stock={},categoryMap={},route=[]){
   const norm=v=>String(v||"").trim().toLocaleLowerCase("nl");
   const groups=new Map(),lookup=new Map(Object.entries(stock).map(([name,value])=>[norm(name),value.category]));
@@ -2194,7 +2236,7 @@ class EetplanningShoppingCard extends HTMLElement {
       .category-header ha-icon{color:var(--cat);--mdc-icon-size:22px;flex-shrink:0}.category-header .category-name{flex:1;min-width:0;overflow-wrap:anywhere}.category-header .category-count{font-size:12px;color:var(--secondary-text-color)}
       .group.categorized .item ha-icon{color:var(--cat)}
       .item{display:flex;align-items:center;gap:12px;text-align:left;width:100%;min-height:56px;background:var(--secondary-background-color)}
-      .item ha-icon{--mdc-icon-size:26px;flex-shrink:0;color:var(--primary-color)}.item-text{min-width:0;display:flex;flex-direction:column;gap:3px;overflow-wrap:anywhere}
+      .item ha-icon{--mdc-icon-size:26px;flex-shrink:0;color:var(--primary-color)}.item-text{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px;overflow-wrap:anywhere}.item-price{flex-shrink:0;display:flex;flex-direction:column;align-items:flex-end;gap:2px;white-space:nowrap;font-variant-numeric:tabular-nums}.item-price strong{font-size:15px;font-weight:650}.item-price small{font-size:10px;color:var(--secondary-text-color)}
       .name{font-size:16px;font-weight:550;line-height:1.35}.note{font-size:12px;color:var(--secondary-text-color);line-height:1.35;white-space:pre-line}
       .done .name{text-decoration:line-through;color:var(--secondary-text-color)}.done{min-height:48px}.done-toggle{display:flex;align-items:center;justify-content:space-between;width:100%}
       .error{color:var(--error-color,#d44343);font-size:13px}.refresh{min-width:44px}.controls button{flex:1}
@@ -2224,7 +2266,15 @@ class EetplanningShoppingCard extends HTMLElement {
       b.setAttribute("role","checkbox");b.setAttribute("aria-checked",String(completed));b.append(icon(completed?"checkbox-marked":"checkbox-blank-outline"));
       const label=node("div",undefined,"item-text");label.append(node("span",item.summary,"name"));
       const note=String(item.description||"").split(/\r?\n/).filter(l=>!/^Eetplanning-ID: [a-f0-9]{32}$/.test(l)&&!/^Groep:\s*/i.test(l)&&l!=="Vaste boodschappen").join("\n").trim();
-      if(note&&!completed)label.append(node("span",note,"note"));b.append(label);return b;
+      const metadata=states[c.entity]?.attributes||{};
+      const reference=shoppingProductReference(item,metadata.stock||{},metadata.products||{});
+      if(reference?.details&&reference.details.trim().toLocaleLowerCase("nl")!==String(item.summary||"").trim().toLocaleLowerCase("nl")&&!completed)label.append(node("span",reference.details,"note"));
+      if(note&&!completed)label.append(node("span",note,"note"));b.append(label);
+      if(reference?.price!=null&&!completed){
+        const price=node("div",undefined,"item-price");price.append(node("strong",new Intl.NumberFormat("nl-NL",{style:"currency",currency:"EUR"}).format(reference.price)),node("small",reference.source==="receipt"?"bonprijs":"richtprijs"));
+        price.title=reference.source==="receipt"?"Laatst bekende bonreferentie; geen actuele winkelprijs gegarandeerd":"Opgeslagen prijs per aankoopverpakking; geen actuele winkelprijs gegarandeerd";b.append(price);
+      }
+      return b;
     };
     for(const [name,items] of shoppingRouteGroups(open,states[c.entity]?.attributes?.stock||{},c.category_map||{},Array.isArray(c.category_order)?c.category_order:[])){
       const [symbol,color]=eetplanningCategoryMeta(name),group=node("div",undefined,"group categorized"),header=node("div",undefined,"category-header");
