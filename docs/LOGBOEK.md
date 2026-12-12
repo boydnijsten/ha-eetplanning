@@ -6,3 +6,42 @@ Gebruikte termen: **gecommit** (staat op `main`), **CI** (geautomatiseerde tests
 
 ## 12 december 2026 – Claude (Claude Code)
 
+Werkbranch: `claude/onderhoud`. Alles hieronder is gecommit. Niets is getest in de echte Home Assistant en er is geen release gemaakt.
+
+**Opzet**
+- `AGENTS.md`, `docs/SPELREGELS.md` (de spelregels uit de eetplanningchat) en `docs/WERKPLANNING.md` (taken 1–7) toegevoegd.
+- Besloten: geen release van v0.5.0, want er zijn nog geen actieve gebruikers. Releases alleen op verzoek van de eigenaar.
+
+**Taak 2: sensorattributen buiten de recorder** (code klaar)
+- `MealSensor` sluit zijn attributen uit van de recordergeschiedenis met `_unrecorded_attributes = {MATCH_ALL}`. In de recorder-code van HA 2026.12.2 nagekeken dat dit werkt. De standaardvelden blijven bewaard.
+- `view()` wordt per sensor één keer per statusupdate berekend in plaats van één keer per property.
+
+**Taak 1: boodschappenlijst instelbaar** (code klaar, HA-test open)
+- Optiescherm (Instellingen → Integraties → Eetplanning → Configureren) met een keuzelijst voor to-do-entiteiten. Standaard blijft `todo.eetplanning_boodschappen`, dus bestaande installaties veranderen niet.
+- `Database` gebruikt de gekozen lijst. De sensor geeft hem door als `shopping_entity`.
+- De hoofdkaart en de winkelkaart gebruiken hun eigen `shopping_entity` als die is ingesteld, anders de centrale lijst. De kaarteditors vullen nog steeds de standaardlijst in.
+- Bij wisselen van lijst begint het aanvullogboek opnieuw (`use_replenishment_list`). Items op de oude lijst blijven staan en worden niet meer beheerd. Zonder deze stap zou de integratie lopende tekorten niet op de nieuwe lijst zetten.
+
+**Taak 4: `dry_run`** (code klaar, HA-test open)
+- Alle wijzigende acties uit `OPS` accepteren `dry_run: true` in de payload, aan te roepen met `return_response: true`. Er wordt dan niets opgeslagen, geen update gestuurd en de boodschappenlijst niet aangeraakt.
+- Elke wijzigende actie met `return_response` geeft een overzicht terug van wat er per onderdeel is toegevoegd, verwijderd of gewijzigd (`model.describe_change`).
+- Supermarktacties doen niet mee.
+
+**Taak 6: `describe_actions`** (deel 1, 2 en 4 klaar)
+- Nieuwe leesactie `describe_actions`: zonder payload een lijst van alle 37 acties, met `{"action": "<naam>"}` het volledige JSON-schema plus een voorbeeld. De schema's staan in `api_schema.py` en volgen de code, niet de lopende tekst.
+- `tests/test_api_schema.py` faalt als een actie geen schema heeft, of als een voorbeeld niet door de modelvalidatie komt.
+- Gevonden verschillen tussen documentatie en code staan als taak 8 in de werkplanning.
+
+**Taak 3: HA-tests in CI** (klaar)
+- Nieuwe CI-job `ha` met Home Assistant 2026.12.2. Die versie vereist Python 3.14; de eerste poging met 3.13 faalde daarop.
+- Nieuwe HA-tests in `tests/ha/test_core_actions.py`: `dry_run` slaat niets op, een normale aanroep geeft een overzicht, foutgevallen, `describe_actions` en de centrale boodschappenlijst inclusief wisselen van lijst.
+- Hiervoor is de `workflow`-scope aan de GitHub-token van het privé-account toegevoegd (door de eigenaar).
+
+**Tests**
+- CI groen op de werkbranch: 71 model-, schema- en supermarkttests (Python 3.12) en 15 HA-tests (Python 3.14, HA 2026.12.2).
+- Lokaal draaien alleen de model- en schematests (Python 3.9 op deze Mac).
+
+**Open**
+- Controle in de echte Home Assistant: optiescherm, recorder (geen waarschuwing meer over attribuutgrootte), `dry_run` en `describe_actions` via MCP.
+- `set_preferences` beperken (taak 6, deel 3) wacht op een uitlezing van de huidige voorkeurssleutels in productie.
+- Taak 5 (opslaglocaties centraal), 7 (minder data naar dashboards) en 8 (documentatie gelijktrekken) zijn niet begonnen.

@@ -8,9 +8,9 @@ Er zijn nog geen actieve gebruikers. Een release (ook v0.5.0) komt er alleen als
 
 ## Onderhoud (geen nieuwe functies)
 
-### 1. [ ] Boodschappenlijst niet meer vastzetten in de backend
+### 1. [x] Boodschappenlijst niet meer vastzetten in de backend
 
-*Stand 12 dec: code klaar (optiescherm, `Database.shopping_entity`, kaarten vallen terug op de centrale lijst, nieuw aanvullogboek bij wisselen van lijst, modeltests). Nog te doen: een test in `tests/ha/` en een controle in de echte Home Assistant.*
+*Stand 12 dec: code klaar (optiescherm, `Database.shopping_entity`, kaarten vallen terug op de centrale lijst, nieuw aanvullogboek bij wisselen van lijst, modeltests). HA-tests in CI geslaagd. Nog te doen: controle in de echte Home Assistant (optiescherm openen, lijst kiezen).*
 
 **Probleem.** `storage.py` gebruikt vast `SHOPPING_ENTITY = "todo.eetplanning_boodschappen"` voor het automatisch aanvullen bij minimumvoorraad. De README (installatiestap 4) en de kaarteditor (`shopping_entity`) laten de gebruiker een andere lijst kiezen. Wie dat doet, krijgt aanvullingen op de verkeerde lijst of de fout "Boodschappenlijst niet beschikbaar".
 
@@ -28,13 +28,15 @@ Er zijn nog geen actieve gebruikers. Een release (ook v0.5.0) komt er alleen als
 
 **Klaar als:** geen recorderwaarschuwing meer met een gevulde testdatabase, en de kaart werkt ongewijzigd.
 
-### 3. [ ] Home Assistant-tests in CI
+### 3. [x] Home Assistant-tests in CI
 
-`tests/ha/` draait nu nergens automatisch: het mapje heeft geen `__init__.py` en CI installeert Home Assistant Core niet. Voeg in `.github/workflows/model-tests.yml` een tweede job toe die `homeassistant==2026.12.*` installeert en `python -m unittest discover -s tests/ha` draait. Laat de `release`-job op beide jobs wachten. Let op de draaitijd: cache pip.
+*Stand 12 dec: klaar. Job `ha` draait met Python 3.14 (vereist door HA 2026.12) en `requirements-test-ha.txt`. De release-job wacht op beide jobs.*
 
-### 4. [ ] Testen zonder sporen: `dry_run` op wijzigende acties
+`tests/ha/` draait nu nergens automatisch: het mapje heeft geen `__init__.py` en CI installeert Home Assistant Core niet. Voeg in `.github/workflows/model-tests.yml` een tweede job toe die `homeassistant==2026.12.*` installeert en `python -m unittest discover -s tests/ha` draait. Laat de `release`-job op beide jobs wachten. Let op de draaitijd: cache pip. (HA 2026.12 vereist Python 3.14.)
 
-*Stand 12 dec: code klaar voor alle acties uit `OPS` (inclusief categorieacties), met `model.describe_change()` en modeltests. Een normale aanroep met `return_response` geeft ook het overzicht. Nog te doen: test in `tests/ha/` dat de opslag bij `dry_run` ongewijzigd blijft, en een proef via MCP. Supermarktacties vallen erbuiten.*
+### 4. [x] Testen zonder sporen: `dry_run` op wijzigende acties
+
+*Stand 12 dec: code klaar voor alle acties uit `OPS` (inclusief categorieacties), met `model.describe_change()` en modeltests. Een normale aanroep met `return_response` geeft ook het overzicht. HA-tests in CI bevestigen dat er bij `dry_run` niets wordt opgeslagen. Nog te doen: een proef via MCP vanuit de eetplanningchat. Supermarktacties vallen erbuiten.*
 
 **Probleem.** Volgens de spelregels mag een functionele test via MCP geen testrecepten, voorraadcorrecties of andere gegevens achterlaten in de productieomgeving. Nu kan ChatGPT een actie alleen echt uitvoeren en daarna handmatig terugdraaien.
 
