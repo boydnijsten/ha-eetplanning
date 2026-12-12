@@ -16,6 +16,7 @@ Eetplanning is a local Home Assistant custom integration for meal planning, reci
 - Freezer inventory with portions, original freezing dates and quality-date reminders.
 - Undo for inventory adjustments, meal-specific stock usage and freezer withdrawals.
 - Shopping list management through a configurable Home Assistant to-do entity, including favorite products and replenishment suggestions.
+- Optional product lookup, import and fill-only updates from public Jumbo product links.
 - Local storage and shared data across Home Assistant clients.
 
 ## Installation
@@ -94,6 +95,17 @@ Each product has a stable `product_id`, `name`, nullable `stock_name`, optional 
 
 On first upgrade, legacy stock metadata is copied into specific product records, exact-name receipt references are linked and other receipt references become unlinked products. Exclusions and unresolved entries are retained in preferences. Existing stock keys and quantities are not merged or renamed during migration. The user can explicitly rename an article without merging it with another; linked products, recipe references and preparation tasks follow the new name. Existing shopping-list entries and original receipt references remain unchanged. Legacy stock metadata remains available for compatibility; product library records are the source for specific product information. The stock article retains reference pack and display settings for inventory use.
 
+### Optional supermarket providers (v0.5.0 development)
+
+Under **Algemene instellingen → Supermarkten**, enable Jumbo. This is optional and off by default. You can associate a store profile with an enabled supermarket under **Winkelprofielen**. This records the chain for that profile. A link determines the provider, and prices shown are online reference values only. Disabling a provider retains existing products and profile associations.
+
+Open **Boodschappen → Voorraad beheren → Productbibliotheek**. Choose **Via productlink** for a new product or the cloud download icon beside an existing record to fill missing details. Paste a public HTTPS product link if needed and choose **Gegevens ophalen**. Review the variant, EAN and package. Choose a category for a new item if desired. To save a known web price as an empty reference price, tick the price box. Choose **Importeren** or **Aanvullen** to save. Going back discards the proposal.
+
+- Reads product JSON-LD from public Jumbo pages. The link must contain a supported product code. Tracking parameters and fragments are removed. A redirect to a different SKU or domain, invalid product data or a timeout stops the lookup. No credentials, account access, background scans, orders or receipt sync.
+- Only a single unambiguous EUR price is proposed. Unclear packs and multipacks require manual entry. Package measurements are proposed together only if existing units and conversion fields are all empty. Existing prices, aliases, category, stock links and quantities are preserved. No stock or shopping action is triggered by the import.
+- Conflicting identifiers or a possible duplicate (SKU, EAN or exact name ignoring case) require manual review. A preview is temporary, valid for up to ten minutes, with a maximum of 100 outstanding previews. Re-read the product if the record changes. The integration checks the preview again when saving.
+- A lookup sends the product path to the supermarket. The browser may load the product photo from Jumbo. Product pages, formats and availability can change. If lookup fails, manual editing remains available.
+
 ### Purchase packs and price comparison
 
 Stock quantity, purchase pack size and comparable content are independent:
@@ -132,7 +144,7 @@ For a product stored in grams, such as a 600 g bag of pommes duchesse, set `pack
 
 When changing a stock unit, existing quantities are not automatically converted. Check the quantity, minimum, target, step, portion and reference package size. Explicit product-to-stock conversion factors are cleared and must be reconfirmed.
 
-The frontend provides standard unit choices. API clients should supply consistent units and conversion factors explicitly. Comparable products can share a comparison group; external clients can use reference prices to evaluate different package sizes. Optional product descriptions, brand, reference URLs and EAN/GTIN identifiers help external clients identify products and compare offers. Product links are stored as references; the integration does not fetch product pages or automatically populate metadata. Automated offer discovery is not part of this integration.
+The frontend provides standard unit choices. API clients should supply consistent units and conversion factors explicitly. Comparable products can share a comparison group; external clients can use reference prices to evaluate different package sizes. Optional product descriptions, brand, reference URLs and EAN/GTIN identifiers help external clients identify products and compare offers. Product links are references. Only an explicit lookup using an enabled supermarket provider retrieves a product page. Automated offer discovery is not part of this integration.
 
 ### Freezer inventory
 
@@ -159,11 +171,17 @@ Default entity IDs may differ depending on your installation.
 
 ## Home Assistant actions
 
-All actions are in the `eetplanning` domain. Except for `get_data`, actions accept a `payload` object.
+All actions are in the `eetplanning` domain. Except for `get_data`, `get_category_settings` and `get_supermarkets`, actions accept a `payload` object.
 
 | Action | Payload and behavior |
 | --- | --- |
 | `get_data` | No payload. Returns the stored database as an action response. |
+| `get_supermarkets` | No payload. Returns provider IDs, capabilities and enabled state. |
+| `set_supermarket` | `supermarket` (e.g. `jumbo`), `enabled` (boolean). |
+| `upsert_store_profile` | Use `profile_id` with optional `supermarket` (enabled ID, or null to unlink). Omission preserves the link. |
+| `lookup_product` | `product_url` for new items. For an existing item pass `product_id` and, if it lacks a URL, also `product_url`. Response includes `product`, `changes`, `matches` and a `preview_id` only if applicable. |
+| `import_product` | `preview_id` from a new-product lookup, optional `category_id`, `include_price` (default false). Returns `product_id` and `applied` fields. |
+| `refresh_product` | `preview_id` and the same `product_id` from an existing-product lookup, optional `include_price` (default false). Returns `product_id` and `applied` fields. |
 | `get_recipe` | `recipe_id`. Returns recipe details and recent registration history. |
 | `upsert_recipe` | `recipe_id`, `name` for new recipes; optional `category`, `ingredients` (legacy list of strings), `base_servings` (1–100 or null), `ingredient_amounts` (list of objects with name, quantity or null, unit or null, scale boolean, optional stock_name, optional product_id, optional alternative_product_ids), `instructions` (ordered list of strings), `rating` (1–5 or null), `recipe_url` (HTTP(S) or null), `stock_items` (exact product names), `notes`. Unspecified existing fields are retained. |
 | `set_plan` | `entries`: up to 31 objects with `date` (YYYY-MM-DD) and `recipe_id` or `label`. Recipe entries may include `thaw_items`, `pantry_items`, `stock_amounts`, `thaw_stock` and `shopping_items`. Only supplied dates are updated; completed dates cannot be changed. |
@@ -253,11 +271,16 @@ External clients can use the Home Assistant actions to manage recipes, plans, in
 
 Changes can be committed and tested on `main` without publishing a release. Bundle improvements until a release is explicitly approved. To publish, update the manifest and frontend version together, write a concise Dutch summary of the entire bundle in `release-notes/<version>.md`, and commit with a message starting with `Release v<version>` (or manually run the workflow on `main`). The workflow publishes only after all checks pass; existing release tags are never moved. Ordinary commits do not publish Marketplace updates.
 
-Run the standalone model tests:
+Built-in providers live under `custom_components/eetplanning/supermarkets/`. Register the provider module ID, label and exact hosts in `PROVIDERS` (canonical host first). Implement `product_key(url)` to validate a product path and return a stable SKU, and `parse(page, url)` to return validated product fields. The common layer handles network requests, duplicate checks and confirmation. Provider modules load only on demand.
+
+Run the standalone model and provider tests:
 
 ```sh
 python -m unittest discover -s tests
+node --check custom_components/eetplanning/eetplanning-card.js
 ```
+
+With Home Assistant Core installed (tested with 2026.12.2), run `python -m unittest discover -s tests/ha` separately. These tests use a temporary store, HA service registry and simulated HTTP responses.
 
 This is a development preview. End-to-end testing in Home Assistant and on target displays is still required. Automated offer discovery, meal-plan shopping synchronization and push notifications are not implemented.
 
@@ -284,7 +307,7 @@ Structured recipe ingredients can independently link a preferred library `produc
 
 The mobile shopping card can display known product identity (name/brand/pack details) and a stored price per purchase package, or the last stored receipt reference price, to help identify the correct product in store. It uses exact library names/aliases, unambiguous linked stock references or matching explicit product suffixes. Conflicting alternatives and unknown prices are not guessed. Prices are reference values, not verified live prices or line totals; no stock or shopping item is modified.
 
-Library products may store an optional `image_url` (direct HTTPS image URL, distinct from `product_url`). The mobile shopping card lazily loads the image for an unambiguous product reference; failed images disappear without blocking the checklist. No scraping or automatic fetching of product-page metadata is performed by HA; external clients can resolve and save a verified direct image URL using `upsert_product`. External image hosts receive normal image requests without a referrer. Product image URLs can change.
+Library products may store an optional `image_url` (direct HTTPS image URL, distinct from `product_url`). The mobile shopping card lazily loads the image for an unambiguous product reference; failed images disappear without blocking the checklist. Save a direct image URL using `upsert_product` or the optional supermarket lookup. External image hosts receive normal image requests without a referrer. Product image URLs can change.
 
 On the shopping card, a product thumbnail with an unambiguous stored `product_url` opens that product page in a separate tab. The photo link is separate from the checklist button, so opening the product page does not mark the item completed. If conflicting library records provide different product URLs, no link is attached.
 

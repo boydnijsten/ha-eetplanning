@@ -9,6 +9,7 @@ from homeassistant.helpers import dispatcher
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.util import dt as dt_util
 from .const import DOMAIN
+from .supermarkets import Supermarkets, catalog, configure
 from .model import empty, change, snapshot, migrate, replenishment_step, stock_names
 
 _LOGGER = logging.getLogger(__name__)
@@ -23,6 +24,7 @@ class Database:
         self.hass = hass
         self.store = Store(hass, 1, DOMAIN, private=True)
         self.lock = asyncio.Lock()
+        self.markets = Supermarkets()
         self.data = migrate(empty())
         self._stop_interval = None
         self._sync_task = None
@@ -45,6 +47,28 @@ class Database:
         dispatcher.async_dispatcher_send(self.hass, DOMAIN + "_updated")
         if operation in STOCK_OPERATIONS:
             await self.sync_replenishment()
+
+    async def market_change(self, operation, payload):
+        # A lookup is read-only. Merge the reviewed fields against the latest state under the lock.
+        async with self.lock:
+            if self._stopped:
+                raise ValueError("Eetplanning is opnieuw geladen.")
+            if operation == "set_supermarket":
+                updated = configure(self.data, payload["supermarket"], payload["enabled"])
+                response = None
+            else:
+                updated, response = self.markets.apply(
+                    self.data, payload, operation == "refresh_product", change, dt_util.now().date().isoformat()
+                )
+            await self.store.async_save(updated)
+            self.data = updated
+            if operation == "set_supermarket":
+                if not payload["enabled"]:
+                    self.markets = Supermarkets()
+            else:
+                self.markets.forget(payload["preview_id"])
+        dispatcher.async_dispatcher_send(self.hass, DOMAIN + "_updated")
+        return response
 
     def start_replenishment(self):
         self._stop_interval = async_track_time_interval(self.hass, self._queue_sync, timedelta(minutes=1))
@@ -119,6 +143,7 @@ class Database:
     def view(self):
         now = dt_util.now()
         result = snapshot(self.data, now.date().isoformat(), (now.hour, now.minute) >= (18, 30))
+        result["supermarkets"] = catalog(self.data)
         result["replenishment_error"] = self.replenishment_error
         result["automatic_shopping"] = {r["uid"]: r["expected"] for r in self.data.get("replenishment_ledger", {}).values() if r.get("mode") == "owned" and r.get("uid")}
         return result

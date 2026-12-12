@@ -198,7 +198,7 @@ set_category_order:
 
 upsert_store_profile:
   name: upsert store profile
-  description: "Payload: profile_id (optional for new), name, optional duplicate_from, category_order (category IDs), overrides (object: product:ID, stock:NAME or name:NAME -> category_id and/or position integer; lower first; 1000000 last). Omitted fields retained; overrides replaces complete map."
+  description: "Payload: profile_id (optional for new), name, optional duplicate_from, supermarket (enabled provider ID or null to unlink), category_order (category IDs), overrides (object: product:ID, stock:NAME or name:NAME -> category_id and/or position integer; lower first; 1000000 last). Omitted fields retained; overrides replaces complete map."
   fields:
     payload:
       required: true
@@ -244,6 +244,46 @@ set_shopping_item_link:
 set_store_override:
   name: Set store product override
   description: "Payload: profile_id, target (product:ID, stock:NAME or name:NAME), category_id (existing or null), position (-1000000 to 1000000 or null; lower first). Omitted fields retained. Both null clears override."
+  fields:
+    payload:
+      required: true
+      selector:
+        object:
+
+get_supermarkets:
+  name: Supermarkten opvragen
+  description: "Geeft per supermarkt-ID de naam, enabled en capabilities terug. Geen invoer en geen netwerkverzoek."
+
+set_supermarket:
+  name: Supermarkt in- of uitschakelen
+  description: "Payload: supermarket (ID uit get_supermarkets, bijvoorbeeld jumbo), enabled (true of false). Standaard uit. Uitschakelen behoudt producten en winkelprofielen."
+  fields:
+    payload:
+      required: true
+      selector:
+        object:
+
+lookup_product:
+  name: Supermarktproduct bekijken
+  description: "Payload: product_url (HTTPS-productlink), of product_id van een bestaand product met link. Geef beide voor een bestaand product zonder link. Leest de openbare pagina. Retourneert product, changes, matches en bij wijzigingen een preview_id voor 10 minuten. Slaat niets op. Controleer identiteit en verpakking vóór import_product of refresh_product."
+  fields:
+    payload:
+      required: true
+      selector:
+        object:
+
+import_product:
+  name: Nieuw supermarktproduct importeren
+  description: "Payload: preview_id van lookup_product zonder product_id, optioneel category_id en include_price (standaard false, alleen een online richtprijs). Maakt één bibliotheekproduct zonder voorraad aan. Retourneert product_id en toegepaste velden. Bij matches eerst het bestaande product controleren."
+  fields:
+    payload:
+      required: true
+      selector:
+        object:
+
+refresh_product:
+  name: Ontbrekende productgegevens aanvullen
+  description: "Payload: product_id en preview_id van lookup_product voor dit product, optioneel include_price (standaard false). Vult uitsluitend lege velden aan. Geen wijziging van bestaande prijzen, voorraad, categorieën, koppelingen of kassabongegevens. Retourneert product_id en toegepaste velden."
   fields:
     payload:
       required: true

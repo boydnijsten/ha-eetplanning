@@ -414,7 +414,11 @@ def category_change(data, operation, p):
                     position = integer(position, -1000000, 1000000)
                 if category is not None or position is not None:
                     overrides[target] = {"category_id": category, "position": position}
-        profiles[key] = {"name": name, "category_order": order, "overrides": overrides, "notes": deepcopy(old.get("notes", {}))}
+        provider = p.get("supermarket", old.get("supermarket"))
+        if provider is not None and provider != old.get("supermarket") and provider not in data.get("enabled_supermarkets", []):
+            raise ValueError("Schakel de supermarkt eerst in.")
+        profiles[key] = {"name": name, "category_order": order, "overrides": overrides,
+                         "notes": deepcopy(old.get("notes", {})), "supermarket": provider}
         if data.get("default_store_profile") is None:
             data["default_store_profile"] = key
     elif operation == "delete_store_profile":

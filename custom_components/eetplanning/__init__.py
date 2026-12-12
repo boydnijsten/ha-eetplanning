@@ -7,6 +7,7 @@ from homeassistant.core import SupportsResponse
 from homeassistant.exceptions import HomeAssistantError
 from .const import DOMAIN, CARD_URL
 from .storage import Database
+from .supermarkets.services import register as register_supermarkets
 from .model import recipe_details, CATEGORY_OPS, category_settings
 
 OPS = ("upsert_recipe", "set_plan", "schedule_recipe", "take_planned_freezer", "swap_plan", "finish_meal", "add_freezer", "set_freezer_note", "consume_freezer", "set_preferences", "set_prep_task", "set_stock", "adjust_stock", "record_stock_use", "undo_inventory", "upsert_product", "add_product_to_stock", "delete_product", "delete_stock") + CATEGORY_OPS
@@ -71,6 +72,7 @@ async def async_setup(hass, config):
     for operation in OPS:
         hass.services.async_register(DOMAIN, operation, mutate,
                                      schema=vol.Schema({vol.Required("payload"): dict}))
+    register_supermarkets(hass)
     card_path = Path(__file__).parent / "eetplanning-card.js"
     content = await hass.async_add_executor_job(card_path.read_bytes)
     hass.http.register_view(CardView(content))
