@@ -44,12 +44,13 @@ def resolve(url, expected=None):
     raise ValueError("Alleen HTTPS-productlinks van een ondersteunde supermarkt zijn toegestaan.")
 
 
-async def fetch(session, plugin, provider, url):
+async def fetch(session, plugin, provider, url, *, timeout=None):
     """Validate every hop before issuing a bounded GET. Never follow a replacement SKU."""
     sku = plugin.product_key(url)
-    async with asyncio.timeout(12):
+    headers = {"Accept": "text/html,application/xhtml+xml", "Accept-Language": "nl-NL,nl;q=0.9"}
+    async with asyncio.timeout(timeout.total if timeout else 16):
         for _ in range(4):
-            async with session.get(url, allow_redirects=False) as response:
+            async with session.get(url, allow_redirects=False, headers=headers, timeout=timeout) as response:
                 if response.status in (301, 302, 303, 307, 308):
                     location = response.headers.get("Location")
                     if not location:
@@ -58,8 +59,10 @@ async def fetch(session, plugin, provider, url):
                     if plugin.product_key(url) != sku:
                         raise ValueError("De link verwijst naar een ander artikelnummer. Controleer het product.")
                     continue
-                if response.status != 200 or response.content_type != "text/html":
+                if response.status != 200:
                     raise ValueError(f"Productpagina niet beschikbaar (HTTP {response.status}).")
+                if response.content_type not in ("text/html", "application/xhtml+xml"):
+                    raise ValueError("De supermarkt gaf geen HTML-productpagina terug.")
                 page = bytearray()
                 async for chunk in response.content.iter_chunked(65536):
                     page.extend(chunk)
@@ -114,7 +117,7 @@ class Supermarkets:
     def forget(self, token):
         self._previews.pop(token, None)
 
-    async def lookup(self, data, session, product_url=None, product_id=None):
+    async def lookup(self, data, session, product_url=None, product_id=None, *, timeout=None):
         if product_id is not None and (not isinstance(product_id, str) or product_id not in data["products"]):
             raise ValueError("Onbekend product.")
         if product_url is None and product_id:
@@ -124,7 +127,7 @@ class Supermarkets:
             raise ValueError("Schakel de supermarkt eerst in bij Instellingen.")
         plugin = await asyncio.to_thread(import_module, "." + provider, __name__)
         async with self._requests:
-            page, url = await fetch(session, plugin, provider, url)
+            page, url = await fetch(session, plugin, provider, url, timeout=timeout)
             fields = await asyncio.to_thread(plugin.parse, page, url)
         result = _proposal(data, plugin, provider, fields, product_id)
         if result["changes"]:

@@ -54,8 +54,9 @@ class Session:
         self.responses = iter(responses)
         self.urls = []
 
-    def get(self, url, *, allow_redirects):
+    def get(self, url, *, allow_redirects, headers, timeout):
         assert not allow_redirects
+        assert "text/html" in headers["Accept"] and "nl-NL" in headers["Accept-Language"]
         self.urls.append(url)
         return next(self.responses, Response())
 

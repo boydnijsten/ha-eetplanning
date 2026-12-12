@@ -1,8 +1,12 @@
 """Optional integration check with HA Core installed. No real network or production store."""
+import asyncio
+import socket
+import ssl
 import tempfile
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
 
+import aiohttp
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 
@@ -25,7 +29,7 @@ class MarketActions(unittest.IsolatedAsyncioTestCase):
             await eetplanning.async_setup(self.hass, {})
         self.db = self.hass.data["eetplanning"] = Database(self.hass)
         await self.db.load()
-        self.enterContext(patch("custom_components.eetplanning.supermarkets.services.async_get_clientsession"))
+        self.client = self.enterContext(patch("custom_components.eetplanning.supermarkets.services.async_get_clientsession"))
         self.fetch = self.enterContext(patch("custom_components.eetplanning.supermarkets.fetch", return_value=(PAGE, URL)))
 
     async def call(self, service, **payload):
@@ -64,6 +68,43 @@ class MarketActions(unittest.IsolatedAsyncioTestCase):
         await self.call("set_supermarket", supermarket="jumbo", enabled=True)
         before = self.db.get_data()
         self.fetch.side_effect = TimeoutError
-        with self.assertRaisesRegex(HomeAssistantError, "niet bereikbaar"):
-            await self.call("lookup_product", product_url=URL)
+        with self.assertLogs("custom_components.eetplanning.supermarkets.services") as logs:
+            with self.assertRaisesRegex(HomeAssistantError, "tijdslimiet.*TimeoutError, IPv4"):
+                await self.call("lookup_product", product_url=URL)
+        self.assertNotIn(URL, str(logs.output))
+        self.assertEqual(self.fetch.await_count, 2)
         self.assertEqual(before, self.db.data)
+
+    async def test_ipv4_fallback_with_fresh_preview(self):
+        await self.call("set_supermarket", supermarket="jumbo", enabled=True)
+        self.fetch.side_effect = [aiohttp.SocketTimeoutError(), (PAGE, URL)]
+        result = await self.call("lookup_product", product_url=URL)
+        self.assertIn("preview_id", result)
+        self.assertEqual(self.client.call_args_list, [
+            call(self.hass, family=socket.AF_UNSPEC), call(self.hass, family=socket.AF_INET)
+        ])
+        self.assertEqual([x.kwargs["timeout"].total for x in self.fetch.await_args_list], [9, 16])
+        self.assertFalse(self.db.data["products"])
+
+    async def test_no_retry_for_certificate_dns_or_site_rejections(self):
+        await self.call("set_supermarket", supermarket="jumbo", enabled=True)
+        for error, message in (
+            (aiohttp.ClientConnectorCertificateError(Mock(), ssl.CertificateError()), "TLS"),
+            (aiohttp.ClientConnectorDNSError(Mock(), OSError()), "DNS"),
+            (ValueError("HTTP 429"), "HTTP 429"),
+            (ValueError("ander artikelnummer"), "ander artikelnummer"),
+        ):
+            with self.subTest(message=message):
+                self.fetch.reset_mock()
+                self.fetch.side_effect = error
+                with self.assertRaisesRegex(HomeAssistantError, message):
+                    await self.call("lookup_product", product_url=URL)
+                self.fetch.assert_awaited_once()
+        self.assertFalse(self.db.data["products"])
+
+    async def test_cancelled_lookup_is_not_retried(self):
+        await self.call("set_supermarket", supermarket="jumbo", enabled=True)
+        self.fetch.side_effect = asyncio.CancelledError
+        with self.assertRaises(asyncio.CancelledError):
+            await self.call("lookup_product", product_url=URL)
+        self.fetch.assert_awaited_once()
