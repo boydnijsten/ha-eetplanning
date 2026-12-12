@@ -95,7 +95,7 @@ Each product has a stable `product_id`, `name`, nullable `stock_name`, optional 
 
 On first upgrade, legacy stock metadata is copied into specific product records, exact-name receipt references are linked and other receipt references become unlinked products. Exclusions and unresolved entries are retained in preferences. Existing stock keys and quantities are not merged or renamed during migration. The user can explicitly rename an article without merging it with another; linked products, recipe references and preparation tasks follow the new name. Existing shopping-list entries and original receipt references remain unchanged. Legacy stock metadata remains available for compatibility; product library records are the source for specific product information. The stock article retains reference pack and display settings for inventory use.
 
-### Optional supermarket providers (v0.5.0 development)
+### Optional supermarket providers (v0.5.0 beta)
 
 Under **Algemene instellingen → Supermarkten**, enable Jumbo. This is optional and off by default. You can associate a store profile with an enabled supermarket under **Winkelprofielen**. This records the chain for that profile. A link determines the provider, and prices shown are online reference values only. Disabling a provider retains existing products and profile associations.
 
@@ -272,6 +272,8 @@ External clients can use the Home Assistant actions to manage recipes, plans, in
 Changes can be committed and tested on `main` without publishing a release. Bundle improvements until a release is explicitly approved. To publish, update the manifest and frontend version together, write a concise Dutch summary of the entire bundle in `release-notes/<version>.md`, and commit with a message starting with `Release v<version>` (or manually run the workflow on `main`). The workflow publishes only after all checks pass; existing release tags are never moved. Ordinary commits do not publish Marketplace updates.
 
 Built-in providers live under `custom_components/eetplanning/supermarkets/`. Register the provider module ID, label and exact hosts in `PROVIDERS` (canonical host first). Implement `product_key(url)` to validate a product path and return a stable SKU, and `parse(page, url)` to return validated product fields. The common layer handles network requests, duplicate checks and confirmation. Provider modules load only on demand.
+
+Use `X.Y.Z-beta.N` (N starts at 1) for a public GitHub pre-release. The workflow adds `--prerelease` automatically and keeps the previous stable release as the latest stable version. Use `X.Y.Z` for a stable release. To opt in on Home Assistant 2026.12, go to Settings → Devices & services → Marketplace → Eetplanning. Enable the disabled **Pre-release** entity and turn its switch on. Back up before installing. Restart Home Assistant and reload the dashboard after updating.
 
 Run the standalone model and provider tests:
 
