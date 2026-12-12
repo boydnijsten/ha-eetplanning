@@ -36,13 +36,69 @@ Er zijn nog geen actieve gebruikers. Een release (ook v0.5.0) komt er alleen als
 
 **Klaar als:** elke actie uit `OPS` een `dry_run` ondersteunt, een test bewijst dat de opslag ongewijzigd blijft, en de eetplanningchat er via MCP mee kan testen.
 
-## Ter bespreking met de eigenaar
+## Ontwerptaken
 
-Grotere keuzes. Niet bouwen voordat de eigenaar een richting kiest. Per punt staat een advies.
+De eigenaar heeft op 12 december 2026 akkoord gegeven op de richting van deze drie taken. Volg het ontwerp hieronder. Wijkt de code af van wat hier staat, of blijkt een keuze onhandig, overleg dan eerst met de eigenaar.
 
-- **Persoonlijke keuzes uit de code halen.** Een paar dingen staan nu vast in `model.py`, terwijl de spelregels zeggen dat ze in de configuratie horen. Het gaat om de opslaglocaties (`STORAGE_LOCATIONS`: Kelder, Keuken, Koelkast, Vriezer), het tijdstip waarop "na het eten" begint (18:30 in `storage.view()`) en de trefwoorden voor een standaardcategorie (`default_stock_category`). *Advies:* maak opslaglocaties een centrale lijst met vaste ID's, net als categorieën, met een migratie die de huidige vier behoudt. Zet de tijd bij de algemene instellingen. De trefwoorden kunnen weg zodra ChatGPT de categorie zelf meegeeft.
-- **Payloads beter vindbaar voor ChatGPT.** Elke actie neemt nu een vrij `payload`-object, en de velden staan alleen als lopende tekst in `services.yaml`. Daarnaast voegt `set_preferences` willekeurige sleutels samen zonder controle, zodat een tikfout ongemerkt wordt opgeslagen. *Advies:* een leesactie `describe_actions` die per actie een JSON-schema teruggeeft, en `set_preferences` beperken tot bekende sleutels. Het `payload`-formaat zelf blijft gelijk, zodat bestaande ChatGPT-afspraken blijven werken.
-- **Hoe de kaarten aan hun gegevens komen.** Taak 2 beperkt de opslag, maar de volledige dataset gaat nog steeds bij elke wijziging en elk kwartier naar ieder open dashboard, ook naar de Wall Display. *Advies:* de sensor houdt alleen de dagstatus vast, en de kaarten halen de rest op met `get_data` als de sensor een nieuw versienummer meldt. Dat is een grotere wijziging in alle kaarten, dus pas na taak 2 en als de display traag aanvoelt.
+### 5. [ ] Persoonlijke keuzes uit de code naar centrale instellingen
+
+**Probleem.** Volgens spelregel 8 horen persoonlijke keuzes in de configuratie. Drie dingen staan nu vast in de code:
+
+- **Opslaglocaties.** `STORAGE_LOCATIONS = ("Kelder", "Keuken", "Koelkast", "Vriezer")` staat in `model.py` en nog een keer los in `eetplanning-card.js` (regel 10). De kaart gebruikt die lijst voor filters, de voorraadeditor en de deurtriggers. `set_stock` weigert andere waarden.
+- **Avondgrens.** `storage.view()` zet `after_dinner` vanaf 18:30. Geen enkele kaart gebruikt dit veld. Het staat alleen in de sensorattributen en is daardoor zichtbaar voor ChatGPT.
+- **Trefwoorden voor categorieën.** `default_stock_category()` raadt een categorie op basis van woorden als "pasta" en "pommes". Dat botst ook met "niet raden" uit `AGENTS.md`.
+
+**Ontwerp.**
+
+1. **Opslaglocaties als centrale lijst, naar het voorbeeld van categorieën.** `data["storage_locations"]` wordt `{id: {"name", "icon"}}`, met `data["storage_location_order"]` voor de volgorde. Een stock-record krijgt `storage_location_id` erbij. `storage_location` (de naam) blijft bestaan voor oudere clients en wordt bij elke wijziging gesynchroniseerd, net als `category` en `category_id`.
+   - **Migratie:** maak de vier huidige locaties aan met vaste ID's, zoals `loc-kelder`, in de huidige volgorde. Koppel bestaande records op naam. Een record zonder locatie blijft zonder locatie.
+   - **Nieuwe acties:** `upsert_storage_location`, `delete_storage_location` en `set_storage_location_order`. Een locatie verwijderen die nog in gebruik is, mag alleen met een opgegeven vervangende locatie of met expliciet `null`, net als bij categorieën. "Alle" en "Onbekend" zijn gereserveerde namen.
+   - `set_stock` accepteert `storage_location_id`, en voor compatibiliteit ook nog een bestaande naam.
+   - `snapshot()` geeft `storage_locations` als geordende lijst `{id, name, icon}`. De kaart gebruikt die lijst en niet langer een eigen constante.
+   - **Deurtriggers:** in de kaartconfiguratie blijft `location` een naam. Voeg optioneel `location_id` toe en geef dat voorrang. Bestaande dashboards blijven werken zonder dat ze opnieuw opgeslagen hoeven te worden.
+   - **UI:** beheer de locaties in Algemene instellingen naast de categorieën: toevoegen, hernoemen, volgorde en verwijderen met vervanging. Houd het compact. Hergebruik de editor van de categorieën waar dat kan.
+2. **Avondgrens.** Maak het een algemene instelling `evening_starts_at` ("HH:MM", standaard "18:30"), zodat het gedrag voor ChatGPT gelijk blijft. Instellen gaat via `set_preferences` (zie taak 6). Bouw er nog geen kaartlogica op. Als blijkt dat niemand het veld gebruikt, overleg dan over weghalen.
+3. **Trefwoorden.** Verwijder `default_stock_category()`. Een nieuw artikel zonder categorie krijgt `"Overig"`. ChatGPT en de editor geven de categorie zelf mee. Bestaande categorieën veranderen niet: dit raakt alleen nieuwe artikelen.
+
+**Tests.** Migratie van data met alle vier de locaties, met lege locaties en met een onbekende oude waarde (die blijft behouden en wordt een eigen locatie, nooit weggegooid). Hernoemen met synchronisatie van namen. Verwijderen met en zonder vervanging. `set_stock` met naam en met ID.
+
+**Klaar als:** er geen vaste locatielijst meer in de code staat, bestaande installaties na migratie precies dezelfde indeling tonen, en ChatGPT locaties kan beheren via de nieuwe acties.
+
+### 6. [ ] Acties vindbaar en controleerbaar voor ChatGPT
+
+**Probleem.** Elke actie neemt een vrij `payload`-object. De velden staan alleen als lopende tekst in `services.yaml`, dus ChatGPT moet raden naar namen, typen en verplichte velden. `set_preferences` voegt bovendien willekeurige sleutels samen (`data["preferences"].update(...)`), dus een tikfout wordt ongemerkt opgeslagen.
+
+**Ontwerp.**
+
+1. **Leesactie `describe_actions`** (`SupportsResponse.ONLY`). Optionele payload: `{"action": "<naam>"}`. Zonder payload geeft hij een lijst van alle acties met een korte beschrijving. Met een naam geeft hij het volledige JSON-schema van de payload: velden, typen, grenzen, verplicht of optioneel, en een voorbeeld. Zet de schema's in een nieuw bestand `api_schema.py`, als gewone Python-dicts. Neem ook `dry_run` (taak 4) en de supermarktacties op.
+2. **Een test die het schema bij de code houdt.** De test controleert dat elke actie uit `OPS`, `CATEGORY_OPS` en de supermarktacties een schema heeft, en dat elk voorbeeld zonder fout door `model.change()` komt op een lege database. Een nieuwe actie zonder schema laat de test falen. Valideer payloads in deze stap nog niet tegen het schema: de validatie in `model.py` blijft leidend.
+3. **`set_preferences` beperken tot bekende sleutels.** Bekende sleutels zijn nu: `standard_pantry`, `shopping_favorites`, `cellar_popup`, `stock_policy`, `shopping_route_notes`, `receipt_product_reference`, `receipt_exclusions` en `receipt_unresolved`, plus `evening_starts_at` uit taak 5. Valideer de vorm per sleutel. Een onbekende sleutel geeft een Nederlandse foutmelding met de toegestane sleutels. Voeg één vrije sleutel `assistant_notes` toe (object, maximaal 20 KB) waarin ChatGPT eigen afspraken kwijt kan.
+   - **Let op, bestaande gegevens:** ChatGPT kan al andere sleutels in de voorkeuren hebben gezet. Die worden nooit verwijderd of aangepast. Ze blijven zichtbaar via `get_data`, alleen nieuwe schrijfacties op onbekende sleutels worden geweigerd.
+   - **Eerst controleren:** laat de eetplanningchat vóór het bouwen met `get_data` uitlezen welke sleutels nu in `preferences` staan. Codex heeft geen toegang tot de productieomgeving. Neem sleutels die echt gebruikt worden op in de lijst.
+4. **Verwijzing in `services.yaml`.** Zet in de beschrijving van elke actie de zin "Volledig schema: describe_actions". Houd de bestaande beschrijvingen, maar haal herhaling weg waar het schema hetzelfde zegt.
+
+**Klaar als:** ChatGPT voor elke actie het schema kan opvragen, de schema-test in CI draait, en `set_preferences` geen onbekende sleutels meer opslaat zonder bestaande gegevens aan te tasten.
+
+### 7. [ ] Minder data naar de dashboards
+
+Bouw dit pas na taak 2. Taak 2 lost het opslagprobleem op, deze taak de hoeveelheid verkeer naar de dashboards.
+
+**Probleem.** `sensor.eetplanning_vandaag` zet de complete `view()` in zijn attributen. Daarin zitten alle voorraad, producten, de receptencatalogus, de planning, de vriezer en de categorie-instellingen. Home Assistant stuurt de attributen bij elke wijziging, en elk kwartier door de vaste verversing, naar ieder open dashboard, ook naar de Wall Display. Iedere kaart rendert dan opnieuw. Hoe meer recepten en producten, hoe zwaarder dat wordt.
+
+**Ontwerp.**
+
+1. **Een revisienummer.** `Database` houdt een `revision` bij die bij elke opgeslagen wijziging met 1 omhooggaat. Dat geldt ook voor wijzigingen aan de boodschappen-ledger en de supermarktacties. Het nummer hoeft niet bewaard te worden: na een herstart begint het opnieuw, met een willekeurig start-ID erbij, zodat kaarten een herstart ook als wijziging zien.
+2. **Leesactie `get_view`** (`SupportsResponse.ONLY`) die de volledige `view()` teruggeeft, met `revision`.
+3. **De sensor houdt alleen het kleine deel vast:** `today`, `tomorrow`, `rolling_week` (zonder ingrediëntenlijsten), `expiring`, `replenishment_error`, `automatic_shopping`, `cellar_popup` en `revision`. Hiermee blijven bestaande automatiseringen en de dagweergave werken zonder extra verzoek.
+4. **De kaarten** halen bij het laden, en zodra `revision` verandert, één keer `get_view` op. Dat resultaat delen alle kaarten op dezelfde pagina via een gedeelde cache in de module, zodat drie kaarten niet drie keer ophalen. Gebruik daarna die gegevens in plaats van `state.attributes`. Wacht met renderen tot de gegevens binnen zijn. Toon tot die tijd de vorige stand, niet een lege kaart, om verspringen te voorkomen.
+5. **Haal de verversing per kwartier weg uit de sensor**, behalve waar de datum of avondgrens echt verandert. Ververs dus op middernacht en op `evening_starts_at`.
+
+**Let op.**
+- ChatGPT kan nu de volledige view via de sensor lezen. Leg in de README en in `services.yaml` vast dat dit voortaan via `get_view` gaat. Noem het als wijziging in de eerstvolgende release notes.
+- Kaarten die nog een oude JS-versie uit de cache draaien, zien tijdelijk minder attributen. De kaart wordt al zonder cache geserveerd, maar meld in de release notes dat het dashboard herladen moet worden.
+- Test met een grote testdatabase, bijvoorbeeld 300 recepten en 500 producten, dat één wijziging precies één `get_view` per pagina oplevert.
+
+**Klaar als:** de sensorattributen klein zijn, alle kaarten gelijk werken met gegevens uit `get_view`, en er per wijziging één ophaalverzoek per open dashboard is. Of de Wall Display er merkbaar sneller van wordt, kan alleen de eigenaar zelf testen.
 
 ## Later, de eigenaar kiest eerst
 
