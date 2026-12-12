@@ -566,8 +566,9 @@ class ModelTests(unittest.TestCase):
         data = model.change(data, "adjust_stock", {"name": "Rice", "delta": -1}, self.today)
         self.assertEqual(model.snapshot(data, self.today)["stock"]["Rice"]["category"], "Dry")
         self.assertEqual(model.snapshot(data, self.today)["stock"]["Rice"]["quantity"], 2)
+        # New articles are no longer categorized by keyword; the client supplies the category.
         data = model.change(data, "set_stock", {"name": "Pasta", "quantity": 1}, self.today)
-        self.assertEqual(model.snapshot(data, self.today)["stock"]["Pasta"]["category"], "Droge voorraad")
+        self.assertEqual(model.snapshot(data, self.today)["stock"]["Pasta"]["category"], "Overig")
 
     def test_undo_freezer_last_portion(self):
         data = model.change(self.data, "add_freezer", {"recipe_id": "demo", "portions": 1, "batch_id": "b"}, self.today)
@@ -660,8 +661,11 @@ class ModelTests(unittest.TestCase):
         self.assertEqual(model.migrate(data), data)
         self.assertEqual(data["preferences"], old["preferences"])
         self.assertEqual(data["recipes"], old["recipes"])
-        self.assertEqual(data["stock"]["Eiersalade"], old["stock"]["Eiersalade"])
-        self.assertEqual(data["stock"]["Other"], old["stock"]["Other"])
+        for name in ("Eiersalade", "Other"):
+            # Original values stay; the migration only pins the category older versions derived.
+            record = data["stock"][name]
+            self.assertEqual({k: record[k] for k in old["stock"][name]}, old["stock"][name])
+            self.assertEqual(set(record) - set(old["stock"][name]), {"category", "category_id"})
         self.assertTrue(data["stock"]["Nutrilon 1"]["minimum_locked"])
         self.assertEqual(len(data["products"]), 2)
         linked = next(p for p in data["products"].values() if p["stock_name"] == "Eiersalade")
@@ -760,6 +764,95 @@ class ValidationMessageTests(unittest.TestCase):
     def test_schedule_recipe_without_expected_explains_itself(self):
         with self.assertRaisesRegex(ValueError, "expected"):
             model.change(self.data, "schedule_recipe", {"date": self.today, "recipe_id": "testrecept"}, self.today)
+
+
+class StorageLocationTests(unittest.TestCase):
+    today = "2026-01-31"
+
+    def legacy(self):
+        data = model.migrate(model.empty())
+        for key in ("storage_locations", "storage_location_order", "location_schema"):
+            data.pop(key)
+        data["stock"] = {
+            "Pasta": {"quantity": 2, "unit": "pak", "storage_location": "Kelder"},
+            "Melk": {"quantity": 1, "unit": "pak", "storage_location": "koelkast"},
+            "Bier": {"quantity": 6, "unit": "fles", "storage_location": "Schuur"},
+            "Zout": {"quantity": 1, "unit": "pot", "category": "Kruiden"},
+        }
+        return data
+
+    def test_migration_keeps_layout_and_unknown_names(self):
+        data = model.migrate(self.legacy())
+        self.assertEqual(model.migrate(data), data)
+        names = [loc["name"] for loc in model.location_records(data)]
+        self.assertEqual(names, ["Kelder", "Keuken", "Koelkast", "Vriezer", "Schuur"])
+        stock = data["stock"]
+        self.assertEqual((stock["Pasta"]["storage_location"], stock["Pasta"]["storage_location_id"]), ("Kelder", "loc-kelder"))
+        self.assertEqual(stock["Melk"]["storage_location"], "Koelkast")
+        self.assertEqual(stock["Bier"]["storage_location"], "Schuur")
+        self.assertNotIn("storage_location_id", stock["Zout"])
+        self.assertEqual(stock["Zout"]["category"], "Kruiden")
+        self.assertEqual(stock["Pasta"]["category"], "Droge voorraad")  # pinned from the old keyword rule
+        self.assertEqual(stock["Pasta"]["quantity"], 2)
+
+    def test_set_stock_by_name_or_id_and_rejects_unknown(self):
+        data = model.migrate(self.legacy())
+        data = model.change(data, "set_stock", {"name": "Zout", "storage_location": "keuken"}, self.today)
+        self.assertEqual(data["stock"]["Zout"]["storage_location_id"], "loc-keuken")
+        data = model.change(data, "set_stock", {"name": "Zout", "storage_location_id": "loc-vriezer"}, self.today)
+        self.assertEqual(data["stock"]["Zout"]["storage_location"], "Vriezer")
+        data = model.change(data, "adjust_stock", {"name": "Zout", "delta": 1}, self.today)
+        self.assertEqual(data["stock"]["Zout"]["storage_location_id"], "loc-vriezer")
+        data = model.change(data, "set_stock", {"name": "Zout", "storage_location": None}, self.today)
+        self.assertIsNone(data["stock"]["Zout"]["storage_location_id"])
+        for payload in ({"storage_location": "Zolder"}, {"storage_location_id": "loc-x"}):
+            with self.assertRaises(ValueError):
+                model.change(data, "set_stock", {"name": "Zout", **payload}, self.today)
+
+    def test_upsert_rename_order_and_delete(self):
+        data = model.migrate(self.legacy())
+        data = model.change(data, "upsert_storage_location", {"location_id": "loc-kelder", "name": "Voorraadkelder"}, self.today)
+        self.assertEqual(data["stock"]["Pasta"]["storage_location"], "Voorraadkelder")
+        data = model.change(data, "upsert_storage_location", {"name": "Zolder", "icon": "mdi:home-roof"}, self.today)
+        new = [loc for loc in model.location_records(data) if loc["name"] == "Zolder"][0]
+        self.assertEqual(new["icon"], "home-roof")
+        for payload in ({"name": "zolder"}, {"name": "Alle"}, {"name": "X", "icon": "bad icon"}):
+            with self.assertRaises(ValueError):
+                model.change(data, "upsert_storage_location", payload, self.today)
+        order = [loc["id"] for loc in model.location_records(data)][::-1]
+        data = model.change(data, "set_storage_location_order", {"location_order": order}, self.today)
+        self.assertEqual([loc["id"] for loc in model.location_records(data)], order)
+        with self.assertRaises(ValueError):
+            model.change(data, "set_storage_location_order", {"location_order": order[1:]}, self.today)
+        with self.assertRaises(ValueError):
+            model.change(data, "delete_storage_location", {"location_id": "loc-kelder"}, self.today)
+        moved = model.change(data, "delete_storage_location", {"location_id": "loc-kelder", "replacement_location_id": "loc-keuken"}, self.today)
+        self.assertEqual(moved["stock"]["Pasta"]["storage_location"], "Keuken")
+        cleared = model.change(data, "delete_storage_location", {"location_id": "loc-kelder", "replacement_location_id": None}, self.today)
+        self.assertIsNone(cleared["stock"]["Pasta"]["storage_location"])
+        self.assertEqual(cleared["stock"]["Pasta"]["quantity"], 2)
+        unused = model.change(data, "delete_storage_location", {"location_id": new["id"]}, self.today)
+        self.assertNotIn(new["id"], unused["storage_locations"])
+
+    def test_snapshot_lists_names_and_records(self):
+        view = model.snapshot(model.migrate(self.legacy()), self.today)
+        self.assertEqual(view["storage_locations"][:4], ["Kelder", "Keuken", "Koelkast", "Vriezer"])
+        self.assertEqual(view["storage_location_records"][0], {"id": "loc-kelder", "name": "Kelder", "icon": "stairs-down"})
+        self.assertEqual(view["meal_registration_from"], "18:30")
+
+
+class RegistrationTimeTests(unittest.TestCase):
+    def test_default_setting_and_validation(self):
+        data = model.migrate(model.empty())
+        self.assertEqual(model.registration_time(data), (18, 30))
+        data = model.change(data, "set_preferences", {"preferences": {"meal_registration_from": "17:45"}}, "2026-01-31")
+        self.assertEqual(model.registration_time(data), (17, 45))
+        self.assertEqual(model.snapshot(data, "2026-01-31")["meal_registration_from"], "17:45")
+        for value in ("25:00", "7:30", 1830):
+            with self.assertRaises(ValueError):
+                model.change(data, "set_preferences", {"preferences": {"meal_registration_from": value}}, "2026-01-31")
+        data = model.change(data, "set_preferences", {"preferences": {"meal_registration_from": None}}, "2026-01-31")
+        self.assertEqual(model.registration_time(data), (18, 30))
 
 
 if __name__ == "__main__":

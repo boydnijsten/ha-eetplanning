@@ -7,7 +7,9 @@ function recipeRatingMatches(rating,filter){
   const score=Number(rating),minimum=Number(filter);
   return Number.isInteger(score)&&score>=1&&score<=5&&Number.isInteger(minimum)&&minimum>=1&&minimum<=5&&score>=minimum;
 }
-const STORAGE_LOCATIONS=["Kelder","Keuken","Koelkast","Vriezer"];
+const DEFAULT_STORAGE_LOCATIONS=["Kelder","Keuken","Koelkast","Vriezer"];
+// Central storage locations from the sensor; the default list only covers an older backend.
+function storageLocations(attrs){return Array.isArray(attrs?.storage_locations)?attrs.storage_locations:DEFAULT_STORAGE_LOCATIONS;}
 const STOCK_UNITS = ["stuk","fles","blik","pot","zak","pak","pakje","bakje","rol","doos","bol","tablet","verpakking","kg","g","liter","ml"];
 const PACK_UNITS = ["stuk","fles","blik","pot","zak","pak","rol","doos","verpakking","sixpack","multipack","tray","krat","bundel"];
 const COMPARISON_UNITS = ["stuk","kg","liter"];
@@ -115,7 +117,7 @@ function effectiveDoorTriggers(config={},preferences={}){
     return config.door_triggers.filter(r=>r&&typeof r==="object").map(r=>({
       enabled:r.enabled===true,entity:typeof r.entity_id==="string"?r.entity_id:"",
       userId:typeof r.user_id==="string"?r.user_id:"",userName:typeof r.user_name==="string"?r.user_name:"",
-      location:STORAGE_LOCATIONS.includes(r.location)?r.location:"",
+      location:typeof r.location==="string"?r.location:"",
       minOpen:cellarSeconds(r.min_open_seconds,3,300),timeout:cellarSeconds(r.timeout_seconds,60,3600)
     }));
   }
@@ -192,7 +194,7 @@ class EetplanningCardEditor extends HTMLElement {
         const toggle=node("label");toggle.className="toggle";const check=node("input");check.type="checkbox";check.checked=state.enabled;
         check.onchange=()=>update({enabled:check.checked});toggle.append(check,node("span","Ingeschakeld"));box.append(toggle);
         const locationLabel=node("label","Voorraadlocatie"),location=node("select");
-        for(const name of ["",...STORAGE_LOCATIONS]){const opt=node("option",name||"Kies locatie…");opt.value=name;location.append(opt);}
+        const known=storageLocations(h?.states[c.entity||"sensor.eetplanning_vandaag"]?.attributes);for(const name of ["",...known,...(state.location&&!known.includes(state.location)?[state.location]:[])]){const opt=node("option",name||"Kies locatie…");opt.value=name;location.append(opt);}
         location.value=state.location;location.onchange=()=>update({location:location.value});locationLabel.append(location);box.append(locationLabel);
         box.append(field("Deursensor (entiteit)",state.entity,v=>update({entity:v}),{list:list.id,placeholder:"binary_sensor.deur"}));
         box.append(field("HA-gebruikersnaam (exact)",state.userName,v=>update({userName:v,userId:""}),{placeholder:"Gebruikersnaam Wall Display"}));
@@ -756,7 +758,7 @@ class EetplanningCard extends HTMLElement {
     field(stock,"Portiegrootte ("+e.unit+")","portion_size",{...number,min:0.001,placeholder:"Optioneel"});
     field(stock,"Hoofdweergave","display_mode",{choices:Object.keys(STOCK_DISPLAY),labels:STOCK_DISPLAY});
     field(stock,"Categorie","category",{choices:homeCategoryNames(this._state?.attributes||{}),wide:true});
-    field(stock,"Opslaglocatie","storage_location",{choices:["",...STORAGE_LOCATIONS],labels:{"":"Niet toegewezen"},wide:true});
+    field(stock,"Opslaglocatie","storage_location",{choices:["",...storageLocations(this._state?.attributes)],labels:{"":"Niet toegewezen"},wide:true});
     const options=this.node("datalist");options.id="stock-categories";
     const categories=new Set(["Droge voorraad","Potten & blikken","Sauzen & kruiden","Dranken","Snacks","Diepvries","Huishouden","Baby","Vers","Overig",
       ...Object.values(this._state?.attributes?.stock||{}).map(x=>x.category).filter(Boolean)]);
@@ -816,7 +818,7 @@ class EetplanningCard extends HTMLElement {
     const next=new Map();let matched=null;
     for(const rule of rules){
       const {enabled,entity,userId,userName,location,minOpen}=rule;
-      const allowed=Boolean(enabled&&STORAGE_LOCATIONS.includes(location)&&entity.startsWith("binary_sensor.")&&(userId?hass.user?.id===userId:userName&&hass.user?.name===userName));
+      const allowed=Boolean(enabled&&storageLocations(this._state?.attributes).includes(location)&&entity.startsWith("binary_sensor.")&&(userId?hass.user?.id===userId:userName&&hass.user?.name===userName));
       if(!allowed)continue;
       const state=hass.states[entity];
       if(!state||!["on","off"].includes(state.state))continue;
@@ -1177,7 +1179,7 @@ class EetplanningCard extends HTMLElement {
   }
   locationBar(body){
     const row=this.node("div",undefined,"location-bar");
-    for(const [name,label] of [["Alle","Alle"],...STORAGE_LOCATIONS.map(n=>[n,n]),["unknown","Onbekend"]]){
+    for(const [name,label] of [["Alle","Alle"],...storageLocations(this._state?.attributes).map(n=>[n,n]),["unknown","Onbekend"]]){
       const selected=this.stockLocation===name;
       const b=this.button(label,()=>{this.stockLocation=name;this.stockCategory="Alle";this.render();},false,"back"+(selected?" active":""));
       b.setAttribute("aria-pressed",String(selected));row.append(b);
@@ -1695,7 +1697,7 @@ class EetplanningCard extends HTMLElement {
             if(Object.keys(a.stock||{}).some(x=>x.toLocaleLowerCase("nl")===name.toLocaleLowerCase("nl"))){
               this.error="Dit product bestaat al";this.render();return;
             }
-            this.popupName="";this.editStock(name,{quantity:null,unit:"verpakking",minimum:1,category:this.stockCategory==="Alle"?"Overig":this.stockCategory,storage_location:STORAGE_LOCATIONS.includes(this.stockLocation)?this.stockLocation:null});
+            this.popupName="";this.editStock(name,{quantity:null,unit:"verpakking",minimum:1,category:this.stockCategory==="Alle"?"Overig":this.stockCategory,storage_location:storageLocations(this._state?.attributes).includes(this.stockLocation)?this.stockLocation:null});
           }
         };
         input.onkeydown=e=>{if(e.key==="Enter")add();};
@@ -2257,7 +2259,7 @@ function renderCentralSettings(owner,body,a){
   const choose=(label,options,value,update)=>{const w=n("label",undefined,"stock-edit-field"),s=n("select");s.setAttribute("aria-label",label);for(const [id,name] of options){const o=n("option",name);o.value=id;s.append(o);}s.value=value??"";s.onchange=e=>update(e.currentTarget.value);w.append(n("span",label,"small"),s);return w;};
   const catOptions=order.map(id=>[id,cats[id].name]),profileOptions=Object.entries(profiles).map(([id,p])=>[id,p.name]);
   const nav=line();
-  for(const [id,label] of [["categories","Categorieën"],["profiles","Winkelprofielen"],["markets","Supermarkten"]])nav.append(button(label,()=>{owner.settingsTab=id;owner.settingsDraft=null;owner.render();},false,"back"+((owner.settingsTab||"categories")===id?" active":"")));
+  for(const [id,label] of [["categories","Categorieën"],["locations","Locaties"],["profiles","Winkelprofielen"],["markets","Supermarkten"],["general","Algemeen"]])nav.append(button(label,()=>{owner.settingsTab=id;owner.settingsDraft=null;owner.render();},false,"back"+((owner.settingsTab||"categories")===id?" active":"")));
   root.append(nav);
   const moved=(list,i,d)=>{const next=[...list];[next[i],next[i+d]]=[next[i+d],next[i]];return next;};
   const call=async(op,payload,clear=false)=>{const ok=await owner.call(op,payload);if(ok&&clear){owner.settingsDraft=null;owner.render();}return ok;};
@@ -2282,6 +2284,34 @@ function renderCentralSettings(owner,body,a){
       if(d.id)box.append(choose("Vervangende categorie",[["","Geen (alleen indien ongebruikt)"],...catOptions.filter(([id])=>id!==d.id)],d.replacement,v=>d.replacement=v),button("Categorie verwijderen",()=>{if(window.confirm("Categorie verwijderen?"))call("delete_category",{category_id:d.id,replacement_category_id:d.replacement||null},true);},order.length<=1,"danger"));
       root.append(box);
     }
+  }else if(owner.settingsTab==="locations"){
+    const locs=Array.isArray(a.storage_location_records)?a.storage_location_records:[],ids=locs.map(l=>l.id);
+    root.append(n("div","Opslaglocaties voor voorraad en deurtriggers · volgorde geldt voor alle kaarten","small"));
+    if(!locs.length)root.append(n("div","Nog geen locaties.","small"));
+    locs.forEach((loc,i)=>{const row=line();row.classList.add("category-setting");row.style.setProperty("--cat","var(--primary-color)");
+      row.append(owner.icon(loc.icon||"map-marker-outline"),n("span",loc.name,"spacer"),
+        button("↑",()=>call("set_storage_location_order",{location_order:moved(ids,i,-1)}),i===0,"step"),
+        button("↓",()=>call("set_storage_location_order",{location_order:moved(ids,i,1)}),i===ids.length-1,"step"),
+        button("Bewerk",()=>{owner.settingsDraft={type:"location",id:loc.id,name:loc.name,icon:loc.icon||"map-marker-outline",replacement:""};owner.render();}));
+      root.append(row);});
+    root.append(button("+ Locatie toevoegen",()=>{owner.settingsDraft={type:"location",name:"",icon:"map-marker-outline",replacement:""};owner.render();}));
+    const d=owner.settingsDraft;
+    if(d?.type==="location"){
+      const box=section();box.append(n("strong",d.id?"Locatie bewerken":"Nieuwe locatie"),field("Naam",d.name,v=>d.name=v),field("MDI-icoon",d.icon,v=>d.icon=v));
+      box.append(button("Opslaan",()=>call("upsert_storage_location",{...(d.id?{location_id:d.id}:{}),name:d.name,icon:d.icon},true),false,"primary"),button("Annuleren",()=>{owner.settingsDraft=null;owner.render();}));
+      if(d.id){
+        box.append(choose("Bij verwijderen, artikelen op deze locatie",[["","Niet verwijderen als in gebruik"],["__clear","Locatie leegmaken"],...locs.filter(l=>l.id!==d.id).map(l=>["loc:"+l.id,"Verplaatsen naar "+l.name])],d.replacement,v=>d.replacement=v),
+          button("Locatie verwijderen",()=>{if(!window.confirm("Locatie verwijderen?"))return;const payload={location_id:d.id};if(d.replacement==="__clear")payload.replacement_location_id=null;else if(d.replacement)payload.replacement_location_id=d.replacement.slice(4);call("delete_storage_location",payload,true);},false,"danger"));
+      }
+      root.append(box);
+    }
+  }else if(owner.settingsTab==="general"){
+    const box=section(),current=a.meal_registration_from||"18:30";
+    if(owner.settingsDraft?.type!=="general")owner.settingsDraft={type:"general",time:current};
+    const d=owner.settingsDraft;
+    box.append(n("strong","Maaltijd registreren"),n("div","Vanaf dit tijdstip geldt de maaltijd van vandaag als klaar om te registreren.","small"),field("Registreren vanaf",d.time,v=>d.time=v,"time"));
+    box.append(button("Opslaan",()=>call("set_preferences",{preferences:{meal_registration_from:(d.time||"").slice(0,5)||null}},true),false,"primary"));
+    root.append(box);
   }else{
     const pid=profiles[owner.settingsProfile]?owner.settingsProfile:profiles[a.default_store_profile]?a.default_store_profile:profileOptions[0]?.[0],profile=profiles[pid];
     if(profileOptions.length)root.append(choose("Winkelprofiel",profileOptions,pid,v=>{owner.settingsProfile=v;owner.settingsDraft=null;owner.settingsReplacement="";owner.render();}));

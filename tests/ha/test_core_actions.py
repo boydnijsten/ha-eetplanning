@@ -59,6 +59,18 @@ class CoreActions(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(HomeAssistantError, "Verplicht veld ontbreekt.*name"):
             await self.call("adjust_stock", {"delta": 1})
 
+    async def test_storage_locations_through_actions(self):
+        await self.call("upsert_storage_location", {"location_id": "loc-test", "name": "Testlocatie"}, response=False)
+        await self.call("set_stock", {"name": "Melk", "quantity": 1, "unit": "pak", "storage_location": "testlocatie"}, response=False)
+        view = self.db.view()
+        self.assertIn("Testlocatie", view["storage_locations"])
+        self.assertEqual(view["stock"]["Melk"]["storage_location_id"], "loc-test")
+        with self.assertRaises(HomeAssistantError):
+            await self.call("delete_storage_location", {"location_id": "loc-test"}, response=False)
+        await self.call("delete_storage_location", {"location_id": "loc-test", "replacement_location_id": "loc-kelder"}, response=False)
+        self.assertEqual(self.db.view()["stock"]["Melk"]["storage_location"], "Kelder")
+        self.assertEqual(self.db.view()["meal_registration_from"], "18:30")
+
     async def test_describe_actions(self):
         listing = await self.hass.services.async_call(
             "eetplanning", "describe_actions", {}, blocking=True, return_response=True)

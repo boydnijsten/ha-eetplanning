@@ -83,7 +83,7 @@ consume_freezer:
         object:
 set_preferences:
   name: Set preferences
-  description: "Payload: preferences object; merges top-level keys. Optional dry_run: true (call with return_response) validates the payload and returns the change summary without saving anything. With return_response, a normal call returns the same summary of changed sections and keys. Full payload schema: describe_actions."
+  description: "Payload: preferences object; merges top-level keys. meal_registration_from (HH:MM, or null for 18:30) sets the time from which today's meal counts as ready to register. Optional dry_run: true (call with return_response) validates the payload and returns the change summary without saving anything. With return_response, a normal call returns the same summary of changed sections and keys. Full payload schema: describe_actions."
   fields:
     payload:
       required: true
@@ -99,7 +99,7 @@ set_prep_task:
         object:
 set_stock:
   name: Set pantry quantity
-  description: "Payload: name, optional new_name (rename without merging), quantity (number 0–1000000 or null if unknown; up to three decimal places, optional for metadata-only changes), optional storage_location (Kelder, Keuken, Koelkast, Vriezer or null), expected_quantity and expected_unit (optional count conflict checks), unit, minimum, target_quantity (number or null), minimum_locked (boolean policy flag), category or category_id (existing ID; takes precedence over category), step, package_size, package_unit, package_price (EUR or null), comparison_size, comparison_unit, comparison_group, portion_size (optional positive quantity or null), display_mode (stock, packages, portions, comparison), brand, product_text, product_url (HTTP(S)), ean (8, 12, 13 or 14 digits as string). Only brand, product_text, product_url, ean, package_price, portion_size and target_quantity can be cleared with null; other fields reject null. Legacy status accepts unknown or out only. Absolute counted quantity. Optional dry_run: true (call with return_response) validates the payload and returns the change summary without saving anything. With return_response, a normal call returns the same summary of changed sections and keys. Full payload schema: describe_actions."
+  description: "Payload: name, optional new_name (rename without merging), quantity (number 0–1000000 or null if unknown; up to three decimal places, optional for metadata-only changes), optional storage_location (name of an existing storage location, case-insensitive, or null) or storage_location_id (location ID or null; takes precedence), expected_quantity and expected_unit (optional count conflict checks), unit, minimum, target_quantity (number or null), minimum_locked (boolean policy flag), category or category_id (existing ID; takes precedence over category), step, package_size, package_unit, package_price (EUR or null), comparison_size, comparison_unit, comparison_group, portion_size (optional positive quantity or null), display_mode (stock, packages, portions, comparison), brand, product_text, product_url (HTTP(S)), ean (8, 12, 13 or 14 digits as string). Only brand, product_text, product_url, ean, package_price, portion_size and target_quantity can be cleared with null; other fields reject null. Legacy status accepts unknown or out only. Absolute counted quantity. Optional dry_run: true (call with return_response) validates the payload and returns the change summary without saving anything. With return_response, a normal call returns the same summary of changed sections and keys. Full payload schema: describe_actions."
   fields:
     payload:
       required: true
@@ -292,6 +292,30 @@ import_product:
 refresh_product:
   name: Ontbrekende productgegevens aanvullen
   description: "Payload: product_id en preview_id van lookup_product voor dit product, optioneel include_price (standaard false). Vult uitsluitend lege velden aan. Geen wijziging van bestaande prijzen, voorraad, categorieën, koppelingen of kassabongegevens. Retourneert product_id en toegepaste velden. Full payload schema: describe_actions."
+  fields:
+    payload:
+      required: true
+      selector:
+        object:
+upsert_storage_location:
+  name: Save storage location
+  description: "Payload: location_id (existing ID; omit, null or empty to create a new one), name (unique; not Alle or Onbekend), icon (MDI slug, optional mdi: prefix). Renaming updates the location name on linked stock articles. Optional dry_run: true (call with return_response) validates the payload and returns the change summary without saving anything. With return_response, a normal call returns the same summary of changed sections and keys. Full payload schema: describe_actions."
+  fields:
+    payload:
+      required: true
+      selector:
+        object:
+delete_storage_location:
+  name: Delete storage location
+  description: "Payload: location_id, replacement_location_id (required when stock articles use the location: another location ID, or null to clear it on those articles). Stock quantities are not changed. Optional dry_run: true (call with return_response) validates the payload and returns the change summary without saving anything. With return_response, a normal call returns the same summary of changed sections and keys. Full payload schema: describe_actions."
+  fields:
+    payload:
+      required: true
+      selector:
+        object:
+set_storage_location_order:
+  name: Set storage location order
+  description: "Payload: location_order (every storage location ID exactly once). Display order in cards and filters. Optional dry_run: true (call with return_response) validates the payload and returns the change summary without saving anything. With return_response, a normal call returns the same summary of changed sections and keys. Full payload schema: describe_actions."
   fields:
     payload:
       required: true

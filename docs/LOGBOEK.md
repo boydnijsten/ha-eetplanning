@@ -4,6 +4,16 @@ Kort verslag per werksessie: wat er gedaan is, wat getest is en wat openstaat. N
 
 Gebruikte termen: **gecommit** (staat op `main`), **CI** (geautomatiseerde tests in GitHub geslaagd), **getest in HA** (gecontroleerd in de echte Home Assistant van de eigenaar). Een release staat er alleen bij als die echt gepubliceerd is.
 
+## 12 december 2026 (taak 5) – Claude (Claude Code)
+
+**Taak 5: persoonlijke keuzes naar centrale instellingen** (klaar, gecommit op `main`)
+- **Opslaglocaties** zijn een centrale lijst met vaste ID's (`loc-kelder` enz.). Nieuwe acties: `upsert_storage_location`, `delete_storage_location` (bij gebruik alleen met een vervanger of expliciet leegmaken) en `set_storage_location_order`. `set_stock` accepteert een locatienaam (hoofdletterongevoelig) of `storage_location_id`. De sensor geeft `storage_locations` (namen, zoals voorheen) en `storage_location_records`.
+- **Migratie:** de vier bestaande locaties krijgen vaste ID's in de huidige volgorde. Een onbekende oude locatienaam wordt een eigen locatie en gaat nooit verloren. Artikelen zonder locatie blijven onaangeroerd.
+- **Kaart:** gebruikt de centrale lijst in de voorraadfilter, de voorraadeditor en de deurtriggers. Deurtriggers blijven op naam werken. Nieuw: de tabbladen **Locaties** en **Algemeen** in Algemene instellingen.
+- **Afrondtijd:** de vaste 18:30 is nu de voorkeur `meal_registration_from` (HH:MM), in te stellen in het tabblad Algemeen of via `set_preferences`. Ontdekt: sinds de commit van 11 december ("Simplify today card…") gebruikt de kaart dit tijdstip niet meer. Daarvoor kleurde de knop "Maaltijd registreren" vanaf 18:30 op. Open vraag aan de eigenaar.
+- **Trefwoorden:** het raden van een categorie op trefwoord is verwijderd. Nieuwe artikelen zonder categorie krijgen "Overig". De migratie legt de categorie die oudere versies bij elke weergave raadden één keer vast, zodat bestaande artikelen niet verschuiven.
+- **Getest:** modeltests (migratie, hernoemen, verwijderen, volgorde, tijdsinstelling), schematests en een HA-test via de actie-afhandeling. De kaart is gecontroleerd in een lokale testpagina met nagebootste Home Assistant: weergave, volgorde, toevoegen, verwijderen met vervanger, tijd opslaan, eigen locatie in filter en editor, geen consolefouten. Niet gecontroleerd in de echte Home Assistant of op de Wall Display.
+
 ## 12 december 2026 (vervolg) – Claude (Claude Code)
 
 **Taak 8: beschrijvingen gelijk met de code** (klaar, gecommit op `main`)

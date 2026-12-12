@@ -139,7 +139,10 @@ OVERRIDE_TARGET = {"type": "string", "maxLength": 600, "pattern": "^(product|sto
                    "description": "product:<product_id>, stock:<stock article name> or name:<shopping item text>."}
 
 STOCK_FIELDS = {
-    "storage_location": {"enum": ["Kelder", "Keuken", "Koelkast", "Vriezer", None]},
+    "storage_location": {"type": ["string", "null"], "maxLength": 60,
+                         "description": "Name of an existing storage location (case-insensitive), or null to clear. See get_data storage_locations."},
+    "storage_location_id": {"type": ["string", "null"], "maxLength": 100,
+                            "description": "ID of an existing storage location, or null to clear. Takes precedence over storage_location."},
     "unit": _text(32),
     "minimum": _quantity(0, description="Replenishment threshold."),
     "target_quantity": _nullable(_quantity()),
@@ -288,8 +291,11 @@ ACTIONS = {
          "undo_id": UNDO_ID},
         ("batch_id",), {"batch_id": "testbatch", "portions": 1}),
     "set_preferences": _change(
-        "Merge top-level keys into the stored preferences object (no further validation).",
-        {"preferences": {"type": "object", "description": "Each top-level key replaces the stored value."}},
+        "Merge top-level keys into the stored preferences object. Only meal_registration_from is validated.",
+        {"preferences": {"type": "object", "description": "Each top-level key replaces the stored value.",
+                         "properties": {"meal_registration_from": {
+                             "type": ["string", "null"], "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+                             "description": "Time (HH:MM) from which today's meal counts as ready to register; null restores 18:30."}}}},
         ("preferences",), {"preferences": {"shopping_favorites": ["Melk"]}}),
     "set_prep_task": _change(
         "Check or uncheck a preparation task of today's unfinished meal; a linked thaw task deducts or restores stock.",
@@ -367,6 +373,22 @@ ACTIONS = {
         {"category_order": {"type": "array", "uniqueItems": True, "items": {"type": "string"},
                             "description": "Every category ID exactly once."}},
         ("category_order",), {"category_order": ["cat-test"]}),
+    "upsert_storage_location": _change(
+        "Create, rename or re-icon a central storage location. Renaming updates the name on linked stock articles.",
+        {"location_id": {"type": ["string", "null"], "maxLength": 100, "description": "Omit or null for a new generated ID."},
+         "name": _text(60, "Required for a new location; unique; not alle or onbekend."),
+         "icon": {"type": "string", "maxLength": 80, "pattern": "^(mdi:)?[a-z0-9-]+$", "description": "MDI icon slug."}},
+        (), {"name": "Testlocatie", "icon": "map-marker-outline"}),
+    "delete_storage_location": _change(
+        "Delete a storage location. When stock articles use it, replacement_location_id is required: another location ID, or null to clear it on those articles.",
+        {"location_id": {"type": "string"},
+         "replacement_location_id": {"type": ["string", "null"], "description": "Required when the location is in use."}},
+        ("location_id",), {"location_id": "loc-test"}),
+    "set_storage_location_order": _change(
+        "Set the display order of storage locations.",
+        {"location_order": {"type": "array", "uniqueItems": True, "items": {"type": "string"},
+                            "description": "Every storage location ID exactly once."}},
+        ("location_order",), {"location_order": ["loc-kelder", "loc-keuken", "loc-koelkast", "loc-vriezer", "loc-test"]}),
     "upsert_store_profile": _change(
         "Create, update or duplicate a store profile. Omitted fields keep their values; overrides replaces the whole map.",
         {"profile_id": {"type": ["string", "null"], "maxLength": 100, "description": "Omit or null for a new generated ID."},

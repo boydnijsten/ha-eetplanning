@@ -8,7 +8,7 @@ from homeassistant.exceptions import HomeAssistantError
 from .const import CARD_URL, CONF_SHOPPING_ENTITY, DEFAULT_SHOPPING_ENTITY, DOMAIN
 from .storage import Database
 from .supermarkets.services import register as register_supermarkets
-from .model import recipe_details, CATEGORY_OPS, category_settings
+from .model import recipe_details, CATEGORY_OPS, LOCATION_OPS, category_settings
 from .api_schema import describe
 
 
@@ -18,7 +18,7 @@ def api_error(err):
         return HomeAssistantError(f"Verplicht veld ontbreekt of verwijzing is onbekend: {err.args[0] if err.args else err}. Zie describe_actions.")
     return HomeAssistantError(str(err))
 
-OPS = ("upsert_recipe", "set_plan", "schedule_recipe", "take_planned_freezer", "swap_plan", "finish_meal", "add_freezer", "set_freezer_note", "consume_freezer", "set_preferences", "set_prep_task", "set_stock", "adjust_stock", "record_stock_use", "undo_inventory", "upsert_product", "add_product_to_stock", "delete_product", "delete_stock") + CATEGORY_OPS
+OPS = ("upsert_recipe", "set_plan", "schedule_recipe", "take_planned_freezer", "swap_plan", "finish_meal", "add_freezer", "set_freezer_note", "consume_freezer", "set_preferences", "set_prep_task", "set_stock", "adjust_stock", "record_stock_use", "undo_inventory", "upsert_product", "add_product_to_stock", "delete_product", "delete_stock") + CATEGORY_OPS + LOCATION_OPS
 
 
 class CardView(HomeAssistantView):

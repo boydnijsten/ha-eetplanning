@@ -25,9 +25,14 @@ def registered_ops():
     tree = ast.parse((ROOT / "__init__.py").read_text(encoding="utf-8"))
     for node in tree.body:
         if isinstance(node, ast.Assign) and any(getattr(t, "id", None) == "OPS" for t in node.targets):
-            value = node.value
-            assert isinstance(value, ast.BinOp) and isinstance(value.right, ast.Name) and value.right.id == "CATEGORY_OPS"
-            return tuple(ast.literal_eval(value.left)) + model.CATEGORY_OPS
+            def parts(value):
+                # A literal tuple plus tuples imported from model, e.g. (...) + CATEGORY_OPS + LOCATION_OPS.
+                if isinstance(value, ast.BinOp) and isinstance(value.op, ast.Add):
+                    return parts(value.left) + parts(value.right)
+                if isinstance(value, ast.Name):
+                    return tuple(getattr(model, value.id))
+                return tuple(ast.literal_eval(value))
+            return parts(node.value)
     raise AssertionError("OPS not found")
 
 
@@ -100,6 +105,7 @@ MILK = ("set_stock", {"name": "Melk", "quantity": 2, "unit": "pak"})
 PRODUCT = ("upsert_product", {"product_id": "melk-test", "name": "Melk"})
 CATEGORY = ("upsert_category", {"category_id": "cat-test", "name": "Testcategorie"})
 PROFILE = ("upsert_store_profile", {"profile_id": "winkel-test", "name": "Testwinkel"})
+LOCATION = ("upsert_storage_location", {"location_id": "loc-test", "name": "Testlocatie"})
 PLAN_TODAY = ("set_plan", {"entries": [{"date": TODAY, "recipe_id": "testrecept"}]})
 
 # Minimal prior state each example needs, as (operation, payload) steps.
@@ -127,13 +133,15 @@ PREPARE = {
     "set_shopping_category": [CATEGORY],
     "set_shopping_item_link": [MILK],
     "set_store_override": [PROFILE],
+    "delete_storage_location": [LOCATION],
+    "set_storage_location_order": [LOCATION],
 }
 
 
 class ApiSchemaTests(unittest.TestCase):
     def test_every_registered_action_is_described(self):
         expected = {"get_data", "get_category_settings", "get_recipe", "describe_actions",
-                    *registered_ops(), *model.CATEGORY_OPS, *supermarket_actions()}
+                    *registered_ops(), *supermarket_actions()}
         self.assertEqual(set(api_schema.ACTIONS), expected)
         self.assertEqual(len(supermarket_actions()), 5)
 
@@ -166,7 +174,7 @@ class ApiSchemaTests(unittest.TestCase):
         schema = api_schema.ACTIONS["set_stock"]["payload"]
         self.assertTrue(validate({"quantity": 1}, schema))
         self.assertTrue(validate({"name": "Melk", "quantity": True}, schema))
-        self.assertTrue(validate({"name": "Melk", "storage_location": "Zolder"}, schema))
+        self.assertTrue(validate({"name": "Melk", "storage_location": 3}, schema))
         self.assertTrue(validate({"name": "Melk", "adjust": 1}, api_schema.ACTIONS["adjust_stock"]["payload"]))
         self.assertTrue(validate({"supermarket": "jumbo", "enabled": True, "x": 1}, api_schema.ACTIONS["set_supermarket"]["payload"]))
 

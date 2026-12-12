@@ -64,7 +64,11 @@ Bij het maken van de schema's (taak 6) bleek de tekst op een aantal plekken af t
 
 De eigenaar heeft op 12 december 2026 akkoord gegeven op de richting van deze drie taken. Volg het ontwerp hieronder. Wijkt de code af van wat hier staat, of blijkt een keuze onhandig, overleg dan eerst met de eigenaar.
 
-### 5. [ ] Persoonlijke keuzes uit de code naar centrale instellingen
+### 5. [x] Persoonlijke keuzes uit de code naar centrale instellingen
+
+*Stand 12 dec: klaar. Opslaglocaties centraal met ID's, migratie, drie acties, tab Locaties in Algemene instellingen. Avondgrens heet nu `meal_registration_from` (instelbaar in tab Algemeen). Trefwoorden verwijderd; de migratie legt de eerder geraden categorie één keer vast. Kaart gecontroleerd in een testpagina met nagebootste Home Assistant. Nog niet gecontroleerd in de echte Home Assistant of op de Wall Display.*
+
+*Open vraag aan de eigenaar: sinds 11 december gebruikt de kaart `after_dinner` niet meer, dus de knop "Maaltijd registreren" staat altijd even prominent. Moet de knop vanaf `meal_registration_from` weer opvallen?*
 
 **Probleem.** Volgens spelregel 8 horen persoonlijke keuzes in de configuratie. Drie dingen staan nu vast in de code:
 

@@ -90,7 +90,8 @@ def batch(data, recipe_id, portions, frozen_on, batch_id=None, note=None):
     return key
 
 
-def default_stock_category(name):
+def legacy_stock_category(name):
+    # Only used once by the location migration to pin categories older versions guessed on the fly.
     value = name.casefold()
     if any(x in value for x in ("pommes", "diepvries", "krieltjes", "friet")):
         return "Diepvries"
@@ -101,7 +102,11 @@ def default_stock_category(name):
     return "Overig"
 
 
-STORAGE_LOCATIONS = ("Kelder", "Keuken", "Koelkast", "Vriezer")
+DEFAULT_LOCATIONS = (("loc-kelder", "Kelder", "stairs-down"), ("loc-keuken", "Keuken", "silverware-fork-knife"),
+                     ("loc-koelkast", "Koelkast", "fridge-outline"), ("loc-vriezer", "Vriezer", "snowflake"))
+LOCATION_OPS = ("upsert_storage_location", "delete_storage_location", "set_storage_location_order")
+DEFAULT_REGISTRATION_TIME = "18:30"
+TIME_PATTERN = r"([01][0-9]|2[0-3]):[0-5][0-9]"
 
 
 def stock_record(data, name):
@@ -111,7 +116,7 @@ def stock_record(data, name):
     unit = v.get("unit", "verpakking")
     return {"quantity": v.get("quantity", 0 if value == "out" else None),
             "unit": unit, "minimum": v.get("minimum", 1),
-            "category": v.get("category") or default_stock_category(name),
+            "category": v.get("category") or "Overig",
             "step": v.get("step", 1), "package_size": v.get("package_size", 1),
             "package_unit": v.get("package_unit", "verpakking"),
             "package_price": v.get("package_price"),
@@ -122,7 +127,7 @@ def stock_record(data, name):
             "brand": v.get("brand"), "product_text": v.get("product_text"),
             "product_url": v.get("product_url"), "ean": v.get("ean"),
             "target_quantity": v.get("target_quantity"), "minimum_locked": v.get("minimum_locked", False),
-            "storage_location": v.get("storage_location")}
+            "storage_location": v.get("storage_location"), "storage_location_id": v.get("storage_location_id")}
 
 
 def priced_stock(data, name):
@@ -487,7 +492,7 @@ def migrate(current):
                 item.setdefault("note", value.strip())
                 del notes[key]
     if data.get("product_schema") == 1:
-        return migrate_categories(data)
+        return migrate_tail(data)
     products = data.setdefault("products", {})
     prefs = data.get("preferences", {})
     stock = data.get("stock", {})
@@ -545,7 +550,125 @@ def migrate(current):
             if isinstance(record, dict) and (explicit or clause):
                 record.setdefault("minimum_locked", True)
     data["product_schema"] = 1
-    return migrate_categories(data)
+    return migrate_tail(data)
+
+
+def migrate_tail(data):
+    if data.get("location_schema") != 1:
+        # Pin the categories older versions derived from keywords, so nothing moves.
+        for name, raw in data.get("stock", {}).items():
+            if isinstance(raw, dict) and not raw.get("category"):
+                raw["category"] = legacy_stock_category(name)
+    return migrate_locations(migrate_categories(data))
+
+
+def migrate_locations(data):
+    """Turn the fixed location names into central records with stable IDs. Keep unknown names."""
+    if data.get("location_schema") == 1:
+        return data
+    locations = data.setdefault("storage_locations", {})
+    order = data.setdefault("storage_location_order", [])
+    for key, name, icon in DEFAULT_LOCATIONS:
+        if key not in locations:
+            locations[key] = {"name": name, "icon": icon}
+            order.append(key)
+    for raw in data.get("stock", {}).values():
+        if not isinstance(raw, dict):
+            continue
+        name = raw.get("storage_location")
+        if not isinstance(name, str) or not name.strip():
+            continue
+        key = next((k for k, loc in locations.items() if loc["name"].casefold() == name.strip().casefold()), None)
+        if key is None:
+            key = "loc-" + uuid4().hex
+            locations[key] = {"name": name.strip()[:60], "icon": "map-marker-outline"}
+            order.append(key)
+        raw["storage_location"] = locations[key]["name"]
+        raw["storage_location_id"] = key
+    data["location_schema"] = 1
+    return data
+
+
+def location_records(data):
+    locations = data.get("storage_locations", {})
+    return [{"id": key, **locations[key]} for key in data.get("storage_location_order", []) if key in locations]
+
+
+def set_record_location(data, record, p):
+    locations = data["storage_locations"]
+    if "storage_location_id" in p:
+        key = p["storage_location_id"]
+        if key is not None and key not in locations:
+            raise ValueError("Onbekende opslaglocatie-ID.")
+    else:
+        name = p["storage_location"]
+        if name is None or name == "":
+            key = None
+        elif not isinstance(name, str):
+            raise ValueError("Geef een opslaglocatie als tekst of null.")
+        else:
+            key = next((k for k, loc in locations.items() if loc["name"].casefold() == name.strip().casefold()), None)
+            if key is None:
+                raise ValueError("Onbekende opslaglocatie: " + name + ". Maak die eerst aan met upsert_storage_location.")
+    record["storage_location_id"] = key
+    record["storage_location"] = locations[key]["name"] if key else None
+
+
+def location_change(data, operation, p):
+    import re
+    locations, order = data["storage_locations"], data["storage_location_order"]
+    stock = [raw for raw in data.get("stock", {}).values() if isinstance(raw, dict)]
+    if operation == "upsert_storage_location":
+        key = string(p.get("location_id") or "loc-" + uuid4().hex, 100)
+        old = locations.get(key, {})
+        name = string(p.get("name", old.get("name")), 60)
+        if name.casefold() in ("alle", "onbekend", "unknown") or any(
+                k != key and loc["name"].casefold() == name.casefold() for k, loc in locations.items()):
+            raise ValueError("Deze locatienaam bestaat al of is gereserveerd.")
+        icon = string(p.get("icon", old.get("icon", "map-marker-outline")), 80).removeprefix("mdi:")
+        if not re.fullmatch(r"[a-z0-9-]+", icon):
+            raise ValueError("Gebruik een MDI-icoon, bijvoorbeeld fridge-outline.")
+        if key not in locations:
+            order.append(key)
+        locations[key] = {"name": name, "icon": icon}
+        for raw in stock:
+            if raw.get("storage_location_id") == key:
+                raw["storage_location"] = name
+    elif operation == "delete_storage_location":
+        key = string(p["location_id"], 100)
+        if key not in locations:
+            raise ValueError("Onbekende opslaglocatie-ID.")
+        used = [raw for raw in stock if raw.get("storage_location_id") == key]
+        if used:
+            if "replacement_location_id" not in p:
+                raise ValueError("Deze locatie is in gebruik. Geef replacement_location_id mee, of null om de locatie bij die artikelen leeg te maken.")
+            replacement = p["replacement_location_id"]
+            if replacement is not None and (replacement == key or replacement not in locations):
+                raise ValueError("Kies een andere, bestaande vervangende locatie.")
+            for raw in used:
+                raw["storage_location_id"] = replacement
+                raw["storage_location"] = locations[replacement]["name"] if replacement else None
+        del locations[key]
+        order.remove(key)
+    else:
+        new = p["location_order"]
+        if not isinstance(new, list) or sorted(new) != sorted(locations) or len(set(new)) != len(new):
+            raise ValueError("Geef elke opslaglocatie-ID precies één keer.")
+        data["storage_location_order"] = list(new)
+
+
+def registration_time(data, strict=False):
+    """Time from which today's meal counts as ready to register, as (hour, minute)."""
+    import re
+    value = data.get("preferences", {}).get("meal_registration_from")
+    if value is None:
+        value = DEFAULT_REGISTRATION_TIME
+    elif not isinstance(value, str) or not re.fullmatch(TIME_PATTERN, value):
+        if strict:
+            raise ValueError("meal_registration_from moet een tijd als HH:MM zijn, of null voor 18:30.")
+        value = DEFAULT_REGISTRATION_TIME
+    hour, minute = value.split(":")
+    return int(hour), int(minute)
 
 
 def product_record(data, product_id):
@@ -630,7 +753,7 @@ def add_product_to_stock(data, p):
             raise ValueError("Use the existing stock article name")
         unit = string(p.get("unit") or product.get("unit"), 32)
         record = stock_record(data, name)
-        record.update(unit=unit, quantity=None, category=product.get("category") or default_stock_category(name),
+        record.update(unit=unit, quantity=None, category=product.get("category") or "Overig",
                       comparison_unit=unit, comparison_group=name)
         # New stock starts unknown. Product references never imply purchases.
         if unit == product.get("unit"):
@@ -1006,7 +1129,7 @@ def recipe_stock(data, entry):
 
 def change(current, operation, p, today):
     """Validate and apply to a copy. Invalid calls leave the original intact."""
-    data = migrate(current) if current.get("product_schema") != 1 or current.get("category_schema") != 1 else deepcopy(current)
+    data = migrate(current) if any(current.get(k) != 1 for k in ("product_schema", "category_schema", "location_schema")) else deepcopy(current)
     if operation in ("set_stock", "upsert_product") and "category_id" in p:
         p = {**p, "category": data["categories"][require_category(data, p["category_id"])]["name"]}
     undo_id = p.get("undo_id") if operation in ("adjust_stock", "record_stock_use", "consume_freezer") else None
@@ -1016,6 +1139,8 @@ def change(current, operation, p, today):
             raise ValueError("This action was already recorded")
     if operation in CATEGORY_OPS:
         category_change(data, operation, p)
+    elif operation in LOCATION_OPS:
+        location_change(data, operation, p)
     elif operation == "undo_inventory":
         token = string(p["undo_id"], 64)
         log = data.get("undo_log", {})
@@ -1337,11 +1462,8 @@ def change(current, operation, p, today):
             raise ValueError("Stock changed; count again")
         if "expected_unit" in p and p["expected_unit"] != old_unit:
             raise ValueError("Stock unit changed; count again")
-        if "storage_location" in p:
-            location = p["storage_location"]
-            if location is not None and location not in STORAGE_LOCATIONS:
-                raise ValueError("Choose Kelder, Keuken, Koelkast, Vriezer or null")
-            record["storage_location"] = location
+        if "storage_location_id" in p or "storage_location" in p:
+            set_record_location(data, record, p)
         if "unit" in p:
             record["unit"] = string(p["unit"], 32)
         if "minimum" in p:
@@ -1456,6 +1578,8 @@ def change(current, operation, p, today):
     elif operation == "set_preferences":
         if not isinstance(p["preferences"], dict):
             raise ValueError("Preferences must be an object")
+        if "meal_registration_from" in p["preferences"]:
+            registration_time({"preferences": p["preferences"]}, strict=True)
         data["preferences"].update(deepcopy(p["preferences"]))
     else:
         raise ValueError("Unknown operation")
@@ -1620,7 +1744,9 @@ def snapshot(data, today, after_dinner=False):
             "schedule": {when: {"name": data["recipes"].get(entry.get("recipe_id"), {}).get("name") or entry.get("label"),
                                 "plan_identity": plan_identity(entry), **portion_plan(entry), "from_freezer": bool(entry.get("from_freezer")), "freezer_taken": bool(entry.get("freezer_taken")), "freezer_allocations": deepcopy(entry.get("freezer_allocations", [])), "stock_amounts": deepcopy(entry.get("stock_amounts", {})), "started": plan_started(entry), "done": when in data["history"]}
                          for when, entry in data["plan"].items() if when >= today},
-            "storage_locations": list(STORAGE_LOCATIONS),
+            "storage_locations": [loc["name"] for loc in location_records(data)],
+            "storage_location_records": location_records(data),
+            "meal_registration_from": "%02d:%02d" % registration_time(data),
             "cellar_popup": deepcopy(preferences.get("cellar_popup", {})), "today": planned(today), "tomorrow": planned((d + timedelta(days=1)).isoformat()),
             "week": [planned((monday + timedelta(days=i)).isoformat()) for i in range(7)],
             "rolling_week": [planned((d + timedelta(days=i)).isoformat()) for i in range(7)],
