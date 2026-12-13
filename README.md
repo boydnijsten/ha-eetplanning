@@ -40,7 +40,7 @@ Use your actual sensor entity ID. Leave `shopping_entity` empty to follow the ce
 
 ### Updating
 
-Download the updated integration through HACS, restart Home Assistant and reload the dashboard. The resource URL stays the same. If a browser or embedded display retains old code, reload without cache. The frontend version is displayed in the card's dialogs.
+Download the updated integration through HACS, restart Home Assistant and reload the dashboard. The resource URL stays the same. If a browser or embedded display retains old code, reload without cache. Check the version at the top of a card dialog on each device. If a wall display still shows an older version after reloading, restart the display and check again.
 
 **Upgrade from v0.5.0-beta.5 and earlier.** Reload every dashboard and wall display after restarting Home Assistant. The sensor now carries a compact summary. Older cached cards may show incomplete data. Check any external templates that read the former `stock`, `products`, `recipe_catalog`, `week` or other detailed attributes. Use the response from `eetplanning.get_view` in a script, automation or trigger-based template where you previously read those attributes. No change to stored data is required.
 

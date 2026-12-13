@@ -4,6 +4,12 @@ Kort verslag per werksessie: wat er gedaan is, wat getest is en wat openstaat. N
 
 Gebruikte termen: **gecommit** (staat op `main`), **CI** (geautomatiseerde tests in GitHub geslaagd), **getest in HA** (gecontroleerd in de echte Home Assistant van de eigenaar). Een release staat er alleen bij als die echt gepubliceerd is.
 
+## 13 december 2026 – Codex, v0.5.1-beta.1
+
+- De eigenaar gaf akkoord voor een voorrelease met taak 6 en 7. De wijzigingen voor eigen templates en de updateprocedure staan in `release-notes/0.5.1-beta.1.md`.
+- De eigenaar bevestigde dat de deurtrigger op de Wall Display weer werkte na een herstart met kaartversie v0.5.0-beta.5. De precieze oorzaak is niet vastgesteld. De triggerlogica is niet gewijzigd.
+- Na installatie van v0.5.1-beta.1 de kaartversie op elk scherm controleren en de nieuwe weergave en voorkeursvalidatie via MCP testen.
+
 ## 13 december 2026 – Codex, taak 7
 
 - De sensor geeft een samenvatting en een revisie door. De kaarten en editors delen per HA-verbinding de volledige weergave uit `get_view`. De sensor ververst bij wijzigingen en om middernacht. Een herstart geeft een nieuwe revisie.

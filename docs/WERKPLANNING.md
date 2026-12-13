@@ -1,6 +1,6 @@
 # Werkplanning
 
-Bijgewerkt op 13 december 2026, na v0.5.0-beta.5. Werk de taken in volgorde af, tenzij de eigenaar anders kiest. Vink een taak af in dezelfde commit die hem afrondt. Werkwijze en controles staan in `AGENTS.md`, de afspraken met de eigenaar in `docs/SPELREGELS.md`.
+Bijgewerkt op 13 december 2026, voor v0.5.1-beta.1. Werk de taken in volgorde af, tenzij de eigenaar anders kiest. Vink een taak af in dezelfde commit die hem afrondt. Werkwijze en controles staan in `AGENTS.md`, de afspraken met de eigenaar in `docs/SPELREGELS.md`.
 
 ## Releases
 
@@ -94,7 +94,7 @@ De eigenaar heeft op 12 december 2026 akkoord gegeven op de richting van deze dr
 
 ### 6. [x] Acties vindbaar en controleerbaar voor ChatGPT
 
-*Stand 13 december 2026. Voltooid op main. De aanvullende validatie komt mee bij een volgende release.*
+*Stand 13 december 2026. Opgenomen in v0.5.1-beta.1.*
 
 - `describe_actions` geeft een overzicht van de acties en per actie een schema en voorbeeld. Tests bewaken de dekking en controleren de voorbeelden.
 - `set_preferences` valideert alleen de opgegeven sleutels. De 19 bestaande voorkeuren zijn via MCP geïnventariseerd en blijven ondersteund. Daarnaast zijn `shopping_favorites`, `cellar_popup`, `meal_registration_from` en het vrije object `assistant_notes` (maximaal 20.480 bytes) toegestaan. De volledige lijst en typen staan in het actieschema.
@@ -103,11 +103,11 @@ De eigenaar heeft op 12 december 2026 akkoord gegeven op de richting van deze dr
 
 ### 7. [x] Minder data naar de dashboards
 
-*Stand 13 december 2026. Voltooid op main, nog niet gepubliceerd.*
+*Stand 13 december 2026. Opgenomen in v0.5.1-beta.1.*
 
 - `sensor.eetplanning_vandaag` bevat een compacte samenvatting met `revision`. Gebruik `eetplanning.get_view` voor de volledige weergave. `get_data` blijft de opgeslagen gegevens leveren.
 - De kaarten en editors delen per dashboardverbinding één aanvraag per revisie. De test met 300 recepten en 500 producten controleert ook laat binnenkomende antwoorden en herstel na een fout.
-- **Bij de volgende release** opnemen in de release notes dat oude kaarten moeten worden herladen en dat templates of automatiseringen die gedetailleerde attributen gebruiken, naar `get_view` moeten overstappen.
+- De release notes van v0.5.1-beta.1 vermelden het herladen van de kaarten en de overstap naar `get_view` voor templates en automatiseringen.
 - **Na installatie** de eigen dashboards, winkelmodus en snelheid op de Wall Display controleren. De nieuwe code is nog niet op het apparaat van de eigenaar getest.
 
 ## Later, de eigenaar kiest eerst
