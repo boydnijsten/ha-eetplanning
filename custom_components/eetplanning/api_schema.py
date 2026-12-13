@@ -195,6 +195,45 @@ def _change(description, properties, required=(), example=None, **extra):
             "example": example}
 
 
+PREFERENCES = {
+    "type": "object",
+    "description": "Supply only keys to replace. Omitted preferences are retained, including legacy keys.",
+    "additionalProperties": False,
+    "properties": {
+        **{key: {"type": "array", "items": {"type": "string"}} for key in (
+            "standard_pantry", "shopping_favorites", "food_preferences", "provisional_items",
+            "receipt_exclusions", "shopping_category_order", "home_category_order",
+        )},
+        **{key: {"type": "string"} for key in ("milk_rule", "shopping_format", "freezer_policy")},
+        **{key: {"type": "object"} for key in (
+            "week_pattern", "jumbo", "oven_potato_portions", "jumbo_personal_week_offers",
+            "stock_policy", "shopping_route_notes", "home_category_review",
+        )},
+        "receipt_product_reference": {"type": "object", "additionalProperties": {"type": "object"}},
+        "receipt_unresolved": {"type": "object", "additionalProperties": {"type": "string"}},
+        "freezer_batch_notes": {"type": "object", "additionalProperties": {"type": "string"}},
+        "cellar_popup": {
+            "type": "object", "additionalProperties": False,
+            "properties": {
+                "entity_id": {"type": "string"}, "user_id": {"type": "string"}, "user_name": {"type": "string"},
+                "enabled": {"type": "boolean"},
+                "min_open_seconds": {"type": "integer", "minimum": 0, "maximum": 300},
+                "timeout_seconds": {"type": "integer", "minimum": 0, "maximum": 3600},
+            },
+        },
+        "meal_registration_from": {
+            "type": ["string", "null"], "pattern": "^(([01][0-9]|2[0-3]):[0-5][0-9])?$", "maxLength": 5,
+            "description": "Highlight registration from HH:MM. Null or an empty string means always.",
+        },
+        "assistant_notes": {
+            "type": "object",
+            "description": "Free-form JSON object. Maximum 20480 bytes of compact UTF-8 JSON, including braces.",
+            "x-maxBytes": 20480,
+        },
+    },
+}
+
+
 ACTIONS = {
     "get_data": {
         "description": "Return the stored database (recipes, plan, freezer, history, preferences, stock, products). Takes no payload.",
@@ -291,11 +330,8 @@ ACTIONS = {
          "undo_id": UNDO_ID},
         ("batch_id",), {"batch_id": "testbatch", "portions": 1}),
     "set_preferences": _change(
-        "Merge top-level keys into the stored preferences object. Only meal_registration_from is validated.",
-        {"preferences": {"type": "object", "description": "Each top-level key replaces the stored value.",
-                         "properties": {"meal_registration_from": {
-                             "type": ["string", "null"], "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
-                             "description": "Time (HH:MM) from which the meal registration button is highlighted; null or empty highlights it always."}}}},
+        "Replace supplied preference keys only. Unknown keys are rejected. Use assistant_notes for custom data.",
+        {"preferences": PREFERENCES},
         ("preferences",), {"preferences": {"shopping_favorites": ["Melk"]}}),
     "set_prep_task": _change(
         "Check or uncheck a preparation task of today's unfinished meal; a linked thaw task deducts or restores stock.",

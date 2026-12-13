@@ -72,6 +72,23 @@ class CoreActions(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(self.db.view()["meal_registration_from"])
         self.assertTrue(self.db.view()["after_dinner"])
 
+    async def test_preferences_validation_preview_and_persistence(self):
+        schema = (await self.call("describe_actions", {"action": "set_preferences"}))["payload"]
+        self.assertFalse(schema["properties"]["preferences"]["additionalProperties"])
+        patch = {"assistant_notes": {"test": "voorbeeld"}, "meal_registration_from": "17:45"}
+        result = await self.call("set_preferences", {"preferences": patch, "dry_run": True})
+        self.assertEqual(result["changes"]["preferences"]["added"], sorted(patch))
+        self.assertIsNone(await self.db.store.async_load())
+        await self.call("set_preferences", {"preferences": patch})
+        for dry_run in (True, False):
+            with self.assertRaisesRegex(HomeAssistantError, "Onbekende voorkeur.*typo"):
+                await self.call("set_preferences", {"preferences": {"assistant_notes": {}, "typo": 1},
+                                                    "dry_run": dry_run})
+        reloaded = Database(self.hass)
+        await reloaded.load()
+        self.assertEqual(reloaded.get_data()["preferences"], patch)
+        self.assertEqual(self.db.get_data()["preferences"], patch)
+
     async def test_describe_actions(self):
         listing = await self.hass.services.async_call(
             "eetplanning", "describe_actions", {}, blocking=True, return_response=True)

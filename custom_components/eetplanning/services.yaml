@@ -82,8 +82,14 @@ consume_freezer:
       selector:
         object:
 set_preferences:
-  name: Set preferences
-  description: "Payload: preferences object; merges top-level keys. meal_registration_from (HH:MM, or null) sets the time from which the meal registration button is highlighted; without a time it is always highlighted. Optional dry_run: true (call with return_response) validates the payload and returns the change summary without saving anything. With return_response, a normal call returns the same summary of changed sections and keys. Full payload schema: describe_actions."
+  name: Voorkeuren instellen
+  description: >-
+    Geef in payload.preferences alleen de te vervangen sleutels op. Onbekende sleutels of ongeldige waarden
+    blokkeren de hele wijziging. Vraag de toegestane sleutels en typen op via describe_actions met action
+    set_preferences. Gebruik assistant_notes voor eigen afspraken (JSON-object van maximaal 20.480 bytes).
+    meal_registration_from is een tijd in HH:MM of null om de registratieknop altijd te laten opvallen.
+    Met dry_run op true in de payload en return_response op true krijg je een overzicht zonder op te slaan.
+    Zonder dry_run krijg je met return_response hetzelfde overzicht na het opslaan.
   fields:
     payload:
       required: true

@@ -1,4 +1,5 @@
 """Pure domain model; no Home Assistant dependencies."""
+import json
 from copy import deepcopy
 from datetime import date, timedelta
 from calendar import monthrange
@@ -668,6 +669,73 @@ def registration_time(data, strict=False):
         return None
     hour, minute = value.split(":")
     return int(hour), int(minute)
+
+
+# Validate incoming keys only. Legacy settings remain readable even when
+# their type or name is no longer accepted for writes.
+PREFERENCE_LISTS = {
+    "standard_pantry", "shopping_favorites", "food_preferences", "provisional_items",
+    "receipt_exclusions", "shopping_category_order", "home_category_order",
+}
+PREFERENCE_STRINGS = {"milk_rule", "shopping_format", "freezer_policy"}
+PREFERENCE_OBJECTS = {
+    "week_pattern", "jumbo", "oven_potato_portions", "jumbo_personal_week_offers",
+    "receipt_product_reference", "receipt_unresolved", "stock_policy", "freezer_batch_notes",
+    "shopping_route_notes", "home_category_review", "cellar_popup", "assistant_notes",
+}
+PREFERENCE_KEYS = PREFERENCE_LISTS | PREFERENCE_STRINGS | PREFERENCE_OBJECTS | {"meal_registration_from"}
+ASSISTANT_NOTES_BYTES = 20 * 1024
+
+
+def _validate_cellar_popup(settings):
+    limits = {"min_open_seconds": 300, "timeout_seconds": 3600}
+    for key, value in settings.items():
+        if key in ("entity_id", "user_id", "user_name"):
+            if not isinstance(value, str):
+                raise ValueError(f"cellar_popup.{key} moet tekst zijn.")
+        elif key == "enabled":
+            if type(value) is not bool:
+                raise ValueError("cellar_popup.enabled moet true of false zijn.")
+        elif key in limits:
+            if type(value) is not int or not 0 <= value <= limits[key]:
+                raise ValueError(f"cellar_popup.{key} moet een geheel getal van 0 tot {limits[key]} zijn.")
+        else:
+            raise ValueError(f"Onbekend veld '{key}' in cellar_popup. Zie describe_actions.")
+
+
+def validate_preferences(patch):
+    """Check the entire update before merging any of its top-level keys."""
+    if not isinstance(patch, dict):
+        raise ValueError("Geef preferences als object op.")
+    for key, value in patch.items():
+        if key not in PREFERENCE_KEYS:
+            allowed = ", ".join(sorted(PREFERENCE_KEYS))
+            raise ValueError(f"Onbekende voorkeur '{key}'. Toegestaan zijn {allowed}.")
+        if key in PREFERENCE_STRINGS and not isinstance(value, str):
+            raise ValueError(f"{key} moet tekst zijn.")
+        if key in PREFERENCE_LISTS and (
+            not isinstance(value, list) or not all(isinstance(item, str) for item in value)
+        ):
+            raise ValueError(f"{key} moet een lijst met teksten zijn.")
+        if key in PREFERENCE_OBJECTS and not isinstance(value, dict):
+            raise ValueError(f"{key} moet een object zijn.")
+        if key == "meal_registration_from":
+            registration_time({"preferences": patch}, strict=True)
+        elif key == "cellar_popup":
+            _validate_cellar_popup(value)
+        elif key == "receipt_product_reference" and not all(isinstance(v, dict) for v in value.values()):
+            raise ValueError("Elke bonalias in receipt_product_reference moet naar een object verwijzen.")
+        elif key in ("receipt_unresolved", "freezer_batch_notes") and not all(
+            isinstance(v, str) for v in value.values()
+        ):
+            raise ValueError(f"Elke waarde in {key} moet tekst zijn.")
+        elif key == "assistant_notes":
+            try:
+                encoded = json.dumps(value, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode("utf-8")
+            except (TypeError, ValueError, RecursionError) as err:
+                raise ValueError("Geef assistant_notes als geldig JSON-object op.") from err
+            if len(encoded) > ASSISTANT_NOTES_BYTES:
+                raise ValueError("assistant_notes mag maximaal 20 KiB (20.480 bytes) bevatten.")
 
 
 def registration_due(data, hour, minute):
@@ -1580,10 +1648,7 @@ def change(current, operation, p, today):
         used[name] = {"mode": mode, "remaining": record["quantity"], "unit": record["unit"],
                       "amount": amount if mode == "use" else None}
     elif operation == "set_preferences":
-        if not isinstance(p["preferences"], dict):
-            raise ValueError("Preferences must be an object")
-        if "meal_registration_from" in p["preferences"]:
-            registration_time({"preferences": p["preferences"]}, strict=True)
+        validate_preferences(p["preferences"])
         data["preferences"].update(deepcopy(p["preferences"]))
     else:
         raise ValueError("Unknown operation")

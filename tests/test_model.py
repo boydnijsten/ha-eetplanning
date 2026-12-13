@@ -12,6 +12,29 @@ class ModelTests(unittest.TestCase):
         self.today = "2026-01-31"
         self.data = model.change(model.empty(), "upsert_recipe", {"recipe_id": "demo", "name": "Demo"}, self.today)
 
+    def test_preferences_preserve_legacy_keys_and_reject_unknown_writes_atomically(self):
+        legacy = {"old_key": {"keep": [1]}, "shopping_format": 1}
+        self.data["preferences"] = legacy.copy()
+        updated = model.change(self.data, "set_preferences", {"preferences": {"shopping_favorites": []}}, self.today)
+        self.assertEqual(updated["preferences"], {**legacy, "shopping_favorites": []})
+        for patch in ({"shopping_format": "lijst", "old_key": {}}, {"shopping_favorits": ["Melk"]}):
+            with self.assertRaisesRegex(ValueError, "Onbekende voorkeur.*assistant_notes.*shopping_favorites"):
+                model.change(self.data, "set_preferences", {"preferences": patch}, self.today)
+        self.assertEqual(self.data["preferences"], legacy)
+
+    def test_assistant_notes_utf8_byte_limit_and_copy(self):
+        # The compact JSON wrapper {"a":""} costs eight bytes, each é costs two.
+        notes = {"a": "é" * 10236}
+        payload = {"preferences": {"assistant_notes": notes}}
+        result = model.change(self.data, "set_preferences", payload, self.today)
+        notes["a"] += "!"
+        self.assertEqual(len(result["preferences"]["assistant_notes"]["a"]), 10236)
+        with self.assertRaisesRegex(ValueError, "20 KiB"):
+            model.change(self.data, "set_preferences", payload, self.today)
+        for invalid in ({"a": float("nan")}, {"a": {1, 2}}, ["test"]):
+            with self.assertRaisesRegex(ValueError, "assistant_notes"):
+                model.change(self.data, "set_preferences", {"preferences": {"assistant_notes": invalid}}, self.today)
+
     def test_rolling_week_starts_today_and_crosses_month(self):
         data = model.change(self.data, "set_plan", {"entries": [{"date": "2026-02-02", "recipe_id": "demo"}]}, self.today)
         view = model.snapshot(data, self.today)

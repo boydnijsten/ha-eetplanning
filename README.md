@@ -176,6 +176,12 @@ All actions are in the `eetplanning` domain. Except for `get_data`, `get_categor
 
 Every data-changing action in the table below accepts an optional `dry_run: true` inside its `payload`. Call it with `return_response: true`: the integration validates the payload and returns `{"dry_run": true, "changes": {...}}` without saving anything, signalling an update or touching the shopping list. `changes` lists, per section (such as `recipes`, `plan`, `stock`, `products`), the added, removed and changed keys. A normal call with `return_response: true` returns the same summary for the change it saved. Use a dry run to check a change from an assistant before applying it; it leaves no test data behind. The supermarket actions do not support `dry_run`; their preview step already saves nothing.
 
+**Preference updates**
+
+Use `describe_actions` with `{"action":"set_preferences"}` to discover the accepted keys and value types. Each supplied key replaces its entire value. If any key is unknown or its value has the wrong type, the whole update fails. Existing settings remain readable through `get_data`, including legacy keys. Send only the keys you want to change. Replaying all stored preferences may include unsupported legacy keys.
+
+For custom assistant agreements, use the free-form `assistant_notes` object. Its compact UTF-8 JSON representation must fit in 20,480 bytes including braces. Read and merge existing notes before replacing that key. To preview a change, call `set_preferences` with response enabled and a payload such as `{"preferences":{"shopping_favorites":["Melk"]},"dry_run":true}`.
+
 | Action | Payload and behavior |
 | --- | --- |
 | `get_data` | No payload. Returns the stored database as an action response. |
@@ -205,7 +211,7 @@ Every data-changing action in the table below accepts an optional `dry_run: true
 | `set_freezer_note` | `batch_id`, optional `note` (up to 500 characters; null, empty or omitted clears it). Updates batch-specific text only. |
 | `consume_freezer` | `batch_id`, optional `portions` (default 1), optional `undo_id`. |
 | `undo_inventory` | `undo_id` from a successful adjust_stock, record_stock_use or consume_freezer action. An action can only be undone once. |
-| `set_preferences` | `preferences`: object merged at the top level. `meal_registration_from` (HH:MM, or null) is validated: from this time the daily card highlights the meal registration button; without a time it is always highlighted. The card re-renders at that time; it uses the display's clock. |
+| `set_preferences` | Supply a `preferences` object with only the keys to replace. See the validation rules above. `meal_registration_from` (HH:MM, or null) is validated: from this time the daily card highlights the meal registration button; without a time it is always highlighted. The card re-renders at that time; it uses the display's clock. |
 | `upsert_storage_location` | `location_id` (omit, null or empty for a new location), `name` (unique), `icon` (MDI slug). Renaming updates linked stock articles. |
 | `delete_storage_location` | `location_id`, `replacement_location_id` when articles use it (another location ID, or null to clear). Stock quantities are not changed. |
 | `set_storage_location_order` | `location_order`: every storage location ID exactly once. |

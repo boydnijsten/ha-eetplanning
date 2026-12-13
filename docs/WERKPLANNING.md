@@ -1,6 +1,6 @@
 # Werkplanning
 
-Bijgewerkt: 12 december 2026, na v0.5.0-beta.3. Werk de taken in volgorde af, tenzij de eigenaar anders kiest. Vink een taak af in dezelfde commit die hem afrondt. Werkwijze en controles staan in `AGENTS.md`, de afspraken met de eigenaar in `docs/SPELREGELS.md`.
+Bijgewerkt op 13 december 2026, na v0.5.0-beta.5. Werk de taken in volgorde af, tenzij de eigenaar anders kiest. Vink een taak af in dezelfde commit die hem afrondt. Werkwijze en controles staan in `AGENTS.md`, de afspraken met de eigenaar in `docs/SPELREGELS.md`.
 
 ## Releases
 
@@ -36,7 +36,7 @@ Er zijn nog geen actieve gebruikers. Een release (ook v0.5.0) komt er alleen als
 
 ### 4. [x] Testen zonder sporen: `dry_run` op wijzigende acties
 
-*Stand 12 dec: code klaar voor alle acties uit `OPS` (inclusief categorieacties), met `model.describe_change()` en modeltests. Een normale aanroep met `return_response` geeft ook het overzicht. HA-tests in CI bevestigen dat er bij `dry_run` niets wordt opgeslagen. Nog te doen: een proef via MCP vanuit de eetplanningchat. Supermarktacties vallen erbuiten.*
+*Stand 12 dec: code klaar voor alle acties uit `OPS` (inclusief categorieacties), met `model.describe_change()` en modeltests. Een normale aanroep met `return_response` geeft ook het overzicht. HA-tests in CI bevestigen dat er bij `dry_run` niets wordt opgeslagen. Op 13 december via MCP in de integratiechat gecontroleerd met `set_preferences` op bèta 5. Supermarktacties vallen erbuiten.*
 
 **Probleem.** Volgens de spelregels mag een functionele test via MCP geen testrecepten, voorraadcorrecties of andere gegevens achterlaten in de productieomgeving. Nu kan ChatGPT een actie alleen echt uitvoeren en daarna handmatig terugdraaien.
 
@@ -92,22 +92,14 @@ De eigenaar heeft op 12 december 2026 akkoord gegeven op de richting van deze dr
 
 **Klaar als:** er geen vaste locatielijst meer in de code staat, bestaande installaties na migratie precies dezelfde indeling tonen, en ChatGPT locaties kan beheren via de nieuwe acties.
 
-### 6. [ ] Acties vindbaar en controleerbaar voor ChatGPT
+### 6. [x] Acties vindbaar en controleerbaar voor ChatGPT
 
-*Stand 12 dec: deel 1, 2 en 4 klaar. `describe_actions` dekt alle 37 acties (`api_schema.py`), `tests/test_api_schema.py` bewaakt dat elke actie een schema heeft en dat elk voorbeeld door `model.change()` komt. Deel 3 (`set_preferences` beperken) wacht op een uitlezing van de huidige sleutels in productie.*
+*Stand 13 december 2026. Voltooid op main. De aanvullende validatie komt mee bij een volgende release.*
 
-**Probleem.** Elke actie neemt een vrij `payload`-object. De velden staan alleen als lopende tekst in `services.yaml`, dus ChatGPT moet raden naar namen, typen en verplichte velden. `set_preferences` voegt bovendien willekeurige sleutels samen (`data["preferences"].update(...)`), dus een tikfout wordt ongemerkt opgeslagen.
-
-**Ontwerp.**
-
-1. **Leesactie `describe_actions`** (`SupportsResponse.ONLY`). Optionele payload: `{"action": "<naam>"}`. Zonder payload geeft hij een lijst van alle acties met een korte beschrijving. Met een naam geeft hij het volledige JSON-schema van de payload: velden, typen, grenzen, verplicht of optioneel, en een voorbeeld. Zet de schema's in een nieuw bestand `api_schema.py`, als gewone Python-dicts. Neem ook `dry_run` (taak 4) en de supermarktacties op.
-2. **Een test die het schema bij de code houdt.** De test controleert dat elke actie uit `OPS`, `CATEGORY_OPS` en de supermarktacties een schema heeft, en dat elk voorbeeld zonder fout door `model.change()` komt op een lege database. Een nieuwe actie zonder schema laat de test falen. Valideer payloads in deze stap nog niet tegen het schema: de validatie in `model.py` blijft leidend.
-3. **`set_preferences` beperken tot bekende sleutels.** Bekende sleutels zijn nu: `standard_pantry`, `shopping_favorites`, `cellar_popup`, `stock_policy`, `shopping_route_notes`, `receipt_product_reference`, `receipt_exclusions` en `receipt_unresolved`, plus `evening_starts_at` uit taak 5. Valideer de vorm per sleutel. Een onbekende sleutel geeft een Nederlandse foutmelding met de toegestane sleutels. Voeg één vrije sleutel `assistant_notes` toe (object, maximaal 20 KB) waarin ChatGPT eigen afspraken kwijt kan.
-   - **Let op, bestaande gegevens:** ChatGPT kan al andere sleutels in de voorkeuren hebben gezet. Die worden nooit verwijderd of aangepast. Ze blijven zichtbaar via `get_data`, alleen nieuwe schrijfacties op onbekende sleutels worden geweigerd.
-   - **Eerst controleren:** laat de eetplanningchat vóór het bouwen met `get_data` uitlezen welke sleutels nu in `preferences` staan. Codex heeft geen toegang tot de productieomgeving. Neem sleutels die echt gebruikt worden op in de lijst.
-4. **Verwijzing in `services.yaml`.** Zet in de beschrijving van elke actie de zin "Volledig schema: describe_actions". Houd de bestaande beschrijvingen, maar haal herhaling weg waar het schema hetzelfde zegt.
-
-**Klaar als:** ChatGPT voor elke actie het schema kan opvragen, de schema-test in CI draait, en `set_preferences` geen onbekende sleutels meer opslaat zonder bestaande gegevens aan te tasten.
+- `describe_actions` geeft een overzicht van de acties en per actie een schema en voorbeeld. Tests bewaken de dekking en controleren de voorbeelden.
+- `set_preferences` valideert alleen de opgegeven sleutels. De 19 bestaande voorkeuren zijn via MCP geïnventariseerd en blijven ondersteund. Daarnaast zijn `shopping_favorites`, `cellar_popup`, `meal_registration_from` en het vrije object `assistant_notes` (maximaal 20.480 bytes) toegestaan. De volledige lijst en typen staan in het actieschema.
+- Een onbekende sleutel of ongeldige waarde blokkeert de hele wijziging. Oude velden blijven leesbaar via `get_data`. Er is geen migratie nodig.
+- De bestaande acties `describe_actions` en `dry_run` zijn via MCP op bèta 5 gecontroleerd. De nieuwe validatie is getest in een afzonderlijke HA-testomgeving.
 
 ### 7. [ ] Minder data naar de dashboards
 

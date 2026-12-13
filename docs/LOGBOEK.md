@@ -4,6 +4,14 @@ Kort verslag per werksessie: wat er gedaan is, wat getest is en wat openstaat. N
 
 Gebruikte termen: **gecommit** (staat op `main`), **CI** (geautomatiseerde tests in GitHub geslaagd), **getest in HA** (gecontroleerd in de echte Home Assistant van de eigenaar). Een release staat er alleen bij als die echt gepubliceerd is.
 
+## 13 december 2026 – Codex
+
+**Taak 6 afgerond.** De geïnstalleerde bèta 5 gaf via MCP het schema van `set_preferences` en een wijzigingsoverzicht bij een proef met `dry_run`. Met `get_data` zijn de namen en typen van 19 gebruikte voorkeuren gecontroleerd. De nieuwe validatie ondersteunt ook de 13 die in het oorspronkelijke ontwerp ontbraken.
+
+- `set_preferences` controleert de aangeleverde velden vóór het samenvoegen. Onbekende bestaande sleutels blijven bewaard. Nieuwe vrije notities passen in `assistant_notes`.
+- Modeltests, schematests en een HA-test met tijdelijke opslag controleren onder meer de bytegrens, ongeldige combinaties, proefwijzigingen en opnieuw laden.
+- Geen release of wijziging in de productiegegevens. De nieuwe validatie is nog niet op de installatie van de eigenaar getest.
+
 ## 12 december 2026 (release beta.5) – Claude (Claude Code)
 
 - **v0.5.0-beta.5** op verzoek van de eigenaar. Bevat alleen de registratieknop die opvalt vanaf `meal_registration_from` (of altijd zonder tijd). Release notes in `release-notes/0.5.0-beta.5.md`.

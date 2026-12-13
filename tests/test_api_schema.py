@@ -149,6 +149,49 @@ class ApiSchemaTests(unittest.TestCase):
         for name in registered_ops():
             self.assertEqual(api_schema.ACTIONS[name]["payload"]["properties"]["dry_run"]["type"], "boolean", name)
 
+    def test_preference_schema_matches_model(self):
+        schema = api_schema.describe("set_preferences")["payload"]["properties"]["preferences"]
+        self.assertFalse(schema["additionalProperties"])
+        self.assertEqual(set(schema["properties"]), model.PREFERENCE_KEYS)
+        self.assertEqual(schema["properties"]["assistant_notes"]["x-maxBytes"], model.ASSISTANT_NOTES_BYTES)
+        # Exercise each preference type, including settings already used by older MCP clients.
+        settings = {
+            "week_pattern": {"day": ["item"]}, "standard_pantry": ["Rijst"], "milk_rule": "regel",
+            "food_preferences": ["fruit"], "shopping_format": "lijst", "jumbo": {"enabled": False},
+            "freezer_policy": "regel", "provisional_items": [], "oven_potato_portions": {},
+            "jumbo_personal_week_offers": {"date": None}, "receipt_product_reference": {"A": {"name": "B"}},
+            "receipt_exclusions": ["X"], "receipt_unresolved": {"Y": "check"}, "stock_policy": {},
+            "freezer_batch_notes": {"id": "test"}, "shopping_category_order": ["Groente"],
+            "shopping_route_notes": {"aisles": []}, "home_category_order": [], "home_category_review": {},
+            "cellar_popup": {"enabled": True, "entity_id": "binary_sensor.door", "user_id": "id",
+                             "user_name": "Test", "min_open_seconds": 0, "timeout_seconds": 3600},
+            "shopping_favorites": ["Melk"], "meal_registration_from": "", "assistant_notes": {"vrije_sleutel": [1]},
+        }
+        self.assertEqual(set(settings), model.PREFERENCE_KEYS)
+        self.assertEqual(validate(settings, schema), [])
+        result = model.change(model.empty(), "set_preferences", {"preferences": settings}, TODAY)
+        self.assertEqual(result["preferences"], settings)
+        for key in settings:
+            with self.subTest(key=key):
+                invalid = {key: False}
+                self.assertTrue(validate(invalid, schema))
+                with self.assertRaises(ValueError):
+                    model.change(model.empty(), "set_preferences", {"preferences": invalid}, TODAY)
+
+    def test_invalid_preference_fields(self):
+        schema = api_schema.PREFERENCES
+        for invalid in (
+            {"shopping_favorits": []}, {"standard_pantry": ["Melk", 3]}, {"meal_registration_from": "25:01"},
+            {"receipt_product_reference": {"a": 4}}, {"freezer_batch_notes": {"a": []}},
+            {"receipt_unresolved": {"a": None}}, {"cellar_popup": {"enabled": 1}},
+            {"cellar_popup": {"entity_id": 1}}, {"cellar_popup": {"min_open_seconds": True}},
+            {"cellar_popup": {"timeout_seconds": 3601}}, {"cellar_popup": {"user": "test"}},
+        ):
+            with self.subTest(patch=invalid):
+                self.assertTrue(validate(invalid, schema))
+                with self.assertRaises(ValueError):
+                    model.change(model.empty(), "set_preferences", {"preferences": invalid}, TODAY)
+
     def test_examples_run_against_the_model(self):
         for name in registered_ops():
             with self.subTest(name):
