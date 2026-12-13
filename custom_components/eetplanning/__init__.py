@@ -47,6 +47,12 @@ async def async_setup(hass, config):
             raise HomeAssistantError("Configure Eetplanning first")
         return db.get_data()
 
+    async def get_view(call):
+        db = hass.data.get(DOMAIN)
+        if db is None:
+            raise HomeAssistantError("Configureer Eetplanning eerst.")
+        return db.view()
+
     async def get_category_settings(call):
         db = hass.data.get(DOMAIN)
         if db is None:
@@ -87,6 +93,8 @@ async def async_setup(hass, config):
         return summary if call.return_response else None
 
     hass.services.async_register(DOMAIN, "get_data", get_data,
+                                 schema=vol.Schema({}), supports_response=SupportsResponse.ONLY)
+    hass.services.async_register(DOMAIN, "get_view", get_view,
                                  schema=vol.Schema({}), supports_response=SupportsResponse.ONLY)
     hass.services.async_register(DOMAIN, "get_category_settings", get_category_settings,
                                  schema=vol.Schema({}), supports_response=SupportsResponse.ONLY)

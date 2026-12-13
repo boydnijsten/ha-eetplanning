@@ -8,7 +8,7 @@ function recipeRatingMatches(rating,filter){
   return Number.isInteger(score)&&score>=1&&score<=5&&Number.isInteger(minimum)&&minimum>=1&&minimum<=5&&score>=minimum;
 }
 const DEFAULT_STORAGE_LOCATIONS=["Kelder","Keuken","Koelkast","Vriezer"];
-// Central storage locations from the sensor; the default list only covers an older backend.
+// Central storage locations from the dashboard view; the default list only covers an older backend.
 // Meal registration stands out from the central time; without a time it always does.
 function registrationStart(time){const m=/^([01][0-9]|2[0-3]):([0-5][0-9])$/.exec(time||"");return m?Number(m[1])*60+Number(m[2]):null;}
 function registrationDue(time,now=new Date()){const start=registrationStart(time);return start===null||now.getHours()*60+now.getMinutes()>=start;}
@@ -138,13 +138,74 @@ function doorCloseObserved(previous,current,minOpen,now){
     Number.isFinite(previous.changed)&&Number.isFinite(current.changed)&&current.changed-previous.changed>=minOpen*1000&&
     now-current.changed<=10000&&current.changed<=now+1000);
 }
+// One current view and one in-flight request per HA connection, shared by
+// the cards and their editors. Never add dashboard data to hass.states.
+const dashboardViews = new WeakMap();
+const dashboardWarning = "Eetplanning kon de gegevens niet verversen. Nieuwe poging over 10 seconden.";
+
+async function readDashboard(hass, sensor, entry) {
+  try {
+    const result = await hass.callWS({
+      type:"call_service", domain:"eetplanning", service:"get_view",
+      service_data:{}, return_response:true
+    });
+    const view = result?.response ?? result;
+    if (!view?.today || view.revision !== entry.revision) {
+      // A newer change may have reached the server before its state event.
+      throw Error("Onverwachte revisie");
+    }
+    entry.state = {...sensor, attributes:view};
+  } catch {
+    // Preserve the last complete view, including the previous revision.
+    entry.state = {...sensor, dashboardWarning, attributes:entry.state.attributes};
+    entry.retryAt = Date.now() + 10000;
+  }
+}
+
+function dashboardState(card) {
+  const hass = card._hass;
+  const config = card.config ?? card._config;
+  const entity = config?.entity || "sensor.eetplanning_vandaag";
+  const sensor = hass?.states[entity];
+  const revision = sensor?.attributes?.revision;
+  if (!config || !revision || sensor.state === "unavailable") {
+    card._viewEntry = null;
+    return config ? sensor : undefined; // Older servers still supply a full view.
+  }
+
+  const connection = hass.connection || hass.callWS;
+  let entry = dashboardViews.get(connection);
+  if (entry?.revision !== revision || entry.retryAt <= Date.now()) {
+    entry = {revision, state:entry?.state ?? {dashboardPending:true}};
+    dashboardViews.set(connection, entry);
+    entry.ready = readDashboard(hass, sensor, entry);
+  }
+  if (card._viewEntry !== entry) {
+    card._viewEntry = entry;
+    entry.ready.then(() => {
+      if (card._viewEntry !== entry || dashboardViews.get(connection) !== entry) return;
+      card.hass = card._hass;
+      if (entry.retryAt) {
+        setTimeout(() => {
+          if (card.isConnected && card._viewEntry === entry) card.hass = card._hass;
+        }, Math.max(0, entry.retryAt - Date.now()));
+      }
+    });
+  }
+  return entry.state;
+}
+
 class EetplanningCardEditor extends HTMLElement {
   constructor(){super();this.attachShadow({mode:"open"});}
-  setConfig(config){this._config={...config};this.render();}
+  setConfig(config){this._config={...config};this._state=dashboardState(this);this.render();}
   set hass(hass){
-    const first=!this._hass;
+    const previous=this._state,first=!this._hass;
     this._hass=hass;
-    if(first)this.render();
+    this._state=dashboardState(this);
+    if(previous!==this._state||first){
+      const relevant=a=>JSON.stringify([a?.storage_locations,a?.cellar_popup]);
+      if(first||relevant(previous?.attributes)!==relevant(this._state?.attributes))this.render();
+    }
   }
   emit(changes){
     this._config={...this._config,...changes};
@@ -154,7 +215,7 @@ class EetplanningCardEditor extends HTMLElement {
   render(){
     if(!this._config)return;
     const root=this.shadowRoot,c=this._config,h=this._hass,recipeOnly=c.type==="custom:eetplanning-recipes-card";
-    const prefs=h?.states[c.entity||"sensor.eetplanning_vandaag"]?.attributes?.cellar_popup;
+    const prefs=this._state?.attributes?.cellar_popup;
     const triggers=effectiveDoorTriggers(c,prefs);
     const node=(tag,text)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;return n;};
     const css=node("style");css.textContent=`
@@ -181,7 +242,7 @@ class EetplanningCardEditor extends HTMLElement {
     };
     form.append(field("Eetplanning-entiteit",c.entity||"sensor.eetplanning_vandaag",v=>this.emit({entity:v||"sensor.eetplanning_vandaag"})));
     if(!recipeOnly){
-      form.append(field("Boodschappenlijst",c.shopping_entity||"todo.eetplanning_boodschappen",v=>this.emit({shopping_entity:v||"todo.eetplanning_boodschappen"})));
+      form.append(field("Boodschappenlijst (leeg voor centrale lijst)",c.shopping_entity||"",v=>this.emit({shopping_entity:v.trim()})));
       const head=node("div","Automatische voorraadtriggers");head.className="heading";form.append(head);
       form.append(hint("Open een voorraadlocatie automatisch bij het sluiten van een deur. Gebruik een apart HA-account voor het Wall Display."));
       const list=node("datalist");list.id="eetplanning-door-entities";
@@ -197,7 +258,7 @@ class EetplanningCardEditor extends HTMLElement {
         const toggle=node("label");toggle.className="toggle";const check=node("input");check.type="checkbox";check.checked=state.enabled;
         check.onchange=()=>update({enabled:check.checked});toggle.append(check,node("span","Ingeschakeld"));box.append(toggle);
         const locationLabel=node("label","Voorraadlocatie"),location=node("select");
-        const known=storageLocations(h?.states[c.entity||"sensor.eetplanning_vandaag"]?.attributes);for(const name of ["",...known,...(state.location&&!known.includes(state.location)?[state.location]:[])]){const opt=node("option",name||"Kies locatie…");opt.value=name;location.append(opt);}
+        const known=storageLocations(this._state?.attributes);for(const name of ["",...known,...(state.location&&!known.includes(state.location)?[state.location]:[])]){const opt=node("option",name||"Kies locatie…");opt.value=name;location.append(opt);}
         location.value=state.location;location.onchange=()=>update({location:location.value});locationLabel.append(location);box.append(locationLabel);
         box.append(field("Deursensor (entiteit)",state.entity,v=>update({entity:v}),{list:list.id,placeholder:"binary_sensor.deur"}));
         box.append(field("HA-gebruikersnaam (exact)",state.userName,v=>update({userName:v,userId:""}),{placeholder:"Gebruikersnaam Wall Display"}));
@@ -243,7 +304,7 @@ class EetplanningCard extends HTMLElement {
   }
   disconnectedCallback(){this.stopCellarTimer();this.cellarObservation.clear();}
   resetForm() { this.rating=null; this.portions=0; this.freezerNote=""; this.edit=false; this.details=false; this.mealUsage=null; this.mealPick=""; this.mealAlternatives=null; }
-  static getStubConfig() { return {entity:"sensor.eetplanning_vandaag",shopping_entity:"todo.eetplanning_boodschappen"}; }
+  static getStubConfig() { return {entity:"sensor.eetplanning_vandaag"}; }
   get shoppingEntity(){return this.config?.shopping_entity||this._hass?.states[this.config?.entity||"sensor.eetplanning_vandaag"]?.attributes?.shopping_entity||"todo.eetplanning_boodschappen";}
   scheduleRegistration(time){
     // Re-render once when the registration time is reached; never interrupt an open popup or edit.
@@ -257,15 +318,19 @@ class EetplanningCard extends HTMLElement {
   setConfig(config) {
     this.config={...EetplanningCard.getStubConfig(),...config};
     this.cellarObservation.clear();this.stopCellarTimer();this.autoCellar=false;
-    this._state=this._hass?.states[this.config.entity];
+    this._state=dashboardState(this);
     this._shoppingState=this._hass?.states[this.shoppingEntity];
     this.shoppingRequest++; this.shoppingItems=null; this.shoppingLoading=false; this.shoppingError="";
     this.resetForm(); this.render();
     if(this.tab==="shopping" && this._hass) this.loadShopping();
   }
   set hass(value) {
+    const oldList=this.shoppingEntity;
     this._hass=value;
-    const state=value.states[this.config?.entity];
+    if(oldList!==this.shoppingEntity){
+      this.shoppingRequest++;this.shoppingLoading=false;this.shoppingItems=null;this.shoppingError="";
+    }
+    const state=dashboardState(this);
     const shoppingState=value.states[this.shoppingEntity];
     const shoppingChanged=shoppingState!==this._shoppingState;
     const autoChanged=JSON.stringify(state?.attributes?.automatic_shopping||{})!==JSON.stringify(this._state?.attributes?.automatic_shopping||{});
@@ -2085,9 +2150,11 @@ class EetplanningCard extends HTMLElement {
     const card=this.node("ha-card");
     const a=this._state?.attributes;
     if(!a?.today||this._state.state==="unavailable") {
-      card.append(this.node("div","Eetplanning niet beschikbaar"));
+      const message=this._state?.dashboardWarning || (this._viewEntry?"Eetplanning laden…":"Eetplanning niet beschikbaar");
+      card.append(this.node("div",message));
       this.commitRender(css,card,null); return;
     }
+    if(this._state.dashboardWarning)card.append(this.node("div",dashboardWarning,"warn"));
     if(this.libraryCard){
       const head=this.node("div",undefined,"row head");head.append(this.icon("book-open-variant"),this.node("div",this.config.title||"Receptenbibliotheek","title spacer"));card.append(head);
       this.renderRecipeCatalog(card,a);this.commitRender(css,card,a);return;
@@ -2461,15 +2528,14 @@ function shoppingEditorRoute(config,stock={}){
 }
 class EetplanningShoppingCardEditor extends HTMLElement {
   constructor(){super();this.attachShadow({mode:"open"});}
-  setConfig(config){this.config={...config};this.render();}
+  setConfig(config){this.config={...config};this._state=dashboardState(this);this.render();}
   set hass(hass){
-    const old=this._hass;this._hass=hass;
-    const entity=this.config?.entity||"sensor.eetplanning_vandaag";
-    if(!old||old.states[entity]!==hass.states[entity]){
+    const previous=this._state;
+    this._hass=hass;
+    this._state=dashboardState(this);
+    if(previous!==this._state){
       const relevant=a=>[shoppingEditorRoute(this.config||{},a?.stock||{}),a?.store_profiles,a?.default_store_profile,a?.categories];
-      const before=JSON.stringify(relevant(old?.states[entity]?.attributes));
-      const after=JSON.stringify(relevant(hass.states[entity]?.attributes));
-      if(!old||before!==after)this.render();
+      if(!previous||JSON.stringify(relevant(previous.attributes))!==JSON.stringify(relevant(this._state?.attributes)))this.render();
     }
   }
   emit(changes){
@@ -2478,7 +2544,7 @@ class EetplanningShoppingCardEditor extends HTMLElement {
   }
   render(){
     if(!this.config)return;
-    const c=this.config,stock=this._hass?.states[c.entity||"sensor.eetplanning_vandaag"]?.attributes?.stock||{};
+    const c=this.config,stock=this._state?.attributes?.stock||{};
     const route=shoppingEditorRoute(c,stock);
     const n=(tag,text,cls)=>{const el=document.createElement(tag);if(text!==undefined)el.textContent=text;if(cls)el.className=cls;return el;};
     const css=n("style");css.textContent=`
@@ -2502,10 +2568,10 @@ class EetplanningShoppingCardEditor extends HTMLElement {
       const wrap=n("label",label),input=n("input");input.value=c[key]??fallback;
       input.onchange=()=>this.emit({[key]:input.value.trim()||fallback});wrap.append(input);return wrap;
     };
-    form.append(field("Eetplanning-entiteit","entity","sensor.eetplanning_vandaag"),field("Boodschappenlijst","shopping_entity","todo.eetplanning_boodschappen"),
+    form.append(field("Eetplanning-entiteit","entity","sensor.eetplanning_vandaag"),field("Boodschappenlijst (leeg voor centrale lijst)","shopping_entity"),
       field("Actieve winkelronde (optioneel)","active_entity"),field("Sessiesensor (optioneel)","session_sensor"),field("Startscript (optioneel)","start_script"),field("Stopscript (optioneel)","stop_script"),
       field("Statiegeldstatus (optioneel)","deposit_entity"),field("Bon gescand-script (optioneel)","deposit_confirm_script"),field("Geen bon-script (optioneel)","deposit_skip_script"));
-    const data=this._hass?.states[c.entity||"sensor.eetplanning_vandaag"]?.attributes||{};
+    const data=this._state?.attributes||{};
     const picker=(label,key,options,value)=>{const w=n("label",label),sel=n("select");for(const [id,name] of options){const opt=n("option",name);opt.value=id;sel.append(opt);}sel.value=value;sel.onchange=()=>this.emit({[key]:sel.value});w.append(sel);form.append(w);};
     picker("Sorteermodus","sort_mode",[["store","Winkelvolgorde"],["home","Categorievolgorde"],["dish","Per gerecht"]],c.sort_mode||"store");
     const legacy=Boolean(c.category_order?.length||Object.keys(c.category_map||{}).length);
@@ -2532,21 +2598,27 @@ class EetplanningShoppingCardEditor extends HTMLElement {
 }
 class EetplanningShoppingCard extends HTMLElement {
   constructor(){super();this.attachShadow({mode:"open"});this.items=null;this.request=0;this.loading=false;this.busy=false;this.error="";this.showDone=false;}
-  static getStubConfig(){return {entity:"sensor.eetplanning_vandaag",shopping_entity:"todo.eetplanning_boodschappen"};}
+  static getStubConfig(){return {entity:"sensor.eetplanning_vandaag"};}
   get shoppingEntity(){return this.config?.shopping_entity||this._hass?.states[this.config?.entity||"sensor.eetplanning_vandaag"]?.attributes?.shopping_entity||"todo.eetplanning_boodschappen";}
   static getConfigElement(){return document.createElement("eetplanning-shopping-card-editor");}
   setConfig(config){
     this.config={...EetplanningShoppingCard.getStubConfig(),...config};
+    this._state=dashboardState(this);
     this.request++;this.items=null;this.loading=false;this.error="";this.showDone=false;
     this.render();if(this._hass&&this.isConnected)this.refresh();
   }
   connectedCallback(){this.refresh();this.poll=setInterval(()=>{if(document.visibilityState!=="hidden"&&!this.busy)this.refresh();},15000);}
   disconnectedCallback(){clearInterval(this.poll);this.request++;this.loading=false;}
   set hass(hass){
-    const old=this._hass;this._hass=hass;if(!this.config)return;
+    const old=this._hass,oldList=this.shoppingEntity;
+    this._hass=hass;if(!this.config)return;
+    const switched=oldList!==this.shoppingEntity;
+    if(switched){this.request++;this.items=null;this.loading=false;this.error="";}
+    const previous=this._state;
+    this._state=dashboardState(this);
     const c=this.config,changed=id=>id&&old?.states[id]!==hass.states[id];
-    if(changed(this.shoppingEntity)||changed(c.session_sensor)){if(this.isConnected)this.refresh();}
-    if(!old||changed(c.entity)||changed(c.active_entity)||changed(c.session_sensor)||changed(c.deposit_entity))this.render();
+    if(switched||changed(this.shoppingEntity)||changed(c.session_sensor)){if(this.isConnected)this.refresh();}
+    if(!old||previous!==this._state||changed(c.active_entity)||changed(c.session_sensor)||changed(c.deposit_entity))this.render();
   }
   getCardSize(){return 8;}
   getGridOptions(){return {columns:"full",rows:"auto"};}
@@ -2626,7 +2698,13 @@ class EetplanningShoppingCard extends HTMLElement {
         card.append(warning);
       }
     }
-    const categoryData=states[c.entity]?.attributes||{};
+    if(this._state?.dashboardWarning)card.append(node("div",dashboardWarning,"error"));
+    if(this._state?.dashboardPending){
+      card.append(node("div","Eetplanning laden…","sub"));
+      this.shadowRoot.replaceChildren(css,card);
+      return;
+    }
+    const categoryData=this._state?.attributes||{};
     card.append(shoppingModeControls(this,categoryData,"store"));
     if(this.error)card.append(node("div",this.error,"error"));
     if(!this.items)card.append(node("div",this.error?"Probeer opnieuw te laden.":"Boodschappen ophalen…","sub"));
@@ -2635,7 +2713,7 @@ class EetplanningShoppingCard extends HTMLElement {
       b.setAttribute("role","checkbox");b.setAttribute("aria-checked",String(completed));b.append(icon(completed?"checkbox-marked":"checkbox-blank-outline"));
       const label=node("div",undefined,"item-text");label.append(node("span",shoppingQuantityTitle(item),"name"));
       const note=String(item.description||"").split(/\r?\n/).filter(l=>!/^Eetplanning-ID: [a-f0-9]{32}$/.test(l)&&!/^Groep:\s*/i.test(l)&&l!=="Vaste boodschappen").join("\n").trim();
-      const metadata=states[c.entity]?.attributes||{};
+      const metadata=categoryData;
       const reference=shoppingProductReference(item,metadata.stock||{},metadata.products||{});
       let photoLink=null;
       if(reference?.imageUrl&&!completed){

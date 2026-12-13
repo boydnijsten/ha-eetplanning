@@ -140,7 +140,7 @@ PREPARE = {
 
 class ApiSchemaTests(unittest.TestCase):
     def test_every_registered_action_is_described(self):
-        expected = {"get_data", "get_category_settings", "get_recipe", "describe_actions",
+        expected = {"get_data", "get_view", "get_category_settings", "get_recipe", "describe_actions",
                     *registered_ops(), *supermarket_actions()}
         self.assertEqual(set(api_schema.ACTIONS), expected)
         self.assertEqual(len(supermarket_actions()), 5)

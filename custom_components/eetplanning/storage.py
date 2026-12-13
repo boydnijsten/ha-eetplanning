@@ -1,6 +1,7 @@
 """Serialized persistent storage for Eetplanning."""
 import asyncio
 import logging
+from uuid import uuid4
 from datetime import timedelta
 from copy import deepcopy
 from homeassistant.core import callback
@@ -25,19 +26,28 @@ class Database:
         self.store = Store(hass, 1, DOMAIN, private=True)
         self.lock = asyncio.Lock()
         self.markets = Supermarkets()
+        self._instance = uuid4().hex
+        self._revision = 0
         self.data = migrate(empty())
         self._stop_interval = None
         self._sync_task = None
         self._stopped = False
         self.replenishment_error = None
 
+    async def _save(self, updated):
+        """Publish a new revision only after the storage write succeeds."""
+        await self.store.async_save(updated)
+        self.data = updated
+        self._revision += 1
+
     async def load(self):
         saved = await self.store.async_load()
         if saved is not None:
             updated = use_replenishment_list(migrate(saved), self.shopping_entity, DEFAULT_SHOPPING_ENTITY)
             if updated != saved:
-                await self.store.async_save(updated)
-            self.data = updated
+                await self._save(updated)
+            else:
+                self.data = updated
         else:
             self.data = use_replenishment_list(self.data, self.shopping_entity, DEFAULT_SHOPPING_ENTITY)
 
@@ -48,8 +58,7 @@ class Database:
             before = self.data
             updated = change(before, operation, payload, dt_util.now().date().isoformat())
             if not dry_run:
-                await self.store.async_save(updated)
-                self.data = updated
+                await self._save(updated)
         summary = {"dry_run": dry_run, "changes": describe_change(before, updated)}
         if dry_run:
             return summary
@@ -70,8 +79,7 @@ class Database:
                 updated, response = self.markets.apply(
                     self.data, payload, operation == "refresh_product", change, dt_util.now().date().isoformat()
                 )
-            await self.store.async_save(updated)
-            self.data = updated
+            await self._save(updated)
             if operation == "set_supermarket":
                 if not payload["enabled"]:
                     self.markets = Supermarkets()
@@ -125,8 +133,7 @@ class Database:
                     if ledger != self.data.get("replenishment_ledger", {}):
                         updated = deepcopy(self.data)
                         updated["replenishment_ledger"] = ledger
-                        await self.store.async_save(updated)
-                        self.data = updated
+                        await self._save(updated)
                         changed = True
                     if action is None:
                         break
@@ -144,16 +151,22 @@ class Database:
                 self.replenishment_error = str(err) or type(err).__name__
                 if self.replenishment_error != old_error:
                     _LOGGER.warning("Automatic stock shopping sync failed: %s", err)
+            if self.replenishment_error != old_error:
+                self._revision += 1
         if changed or self.replenishment_error != old_error:
             dispatcher.async_dispatcher_send(self.hass, DOMAIN + "_updated")
 
     def get_data(self):
         return deepcopy(self.data)
 
-    def view(self):
+    def view(self, *, compact=False):
         now = dt_util.now()
-        result = snapshot(self.data, now.date().isoformat(), registration_due(self.data, now.hour, now.minute))
-        result["supermarkets"] = catalog(self.data)
+        today = now.date().isoformat()
+        result = snapshot(self.data, today, registration_due(self.data, now.hour, now.minute), compact=compact)
+        # A new day and a config entry reload both invalidate browser caches.
+        result["revision"] = f"{self._instance}:{today}:{self._revision}"
+        if not compact:
+            result["supermarkets"] = catalog(self.data)
         result["replenishment_error"] = self.replenishment_error
         result["shopping_entity"] = self.shopping_entity
         result["automatic_shopping"] = {r["uid"]: r["expected"] for r in self.data.get("replenishment_ledger", {}).values() if r.get("mode") == "owned" and r.get("uid")}

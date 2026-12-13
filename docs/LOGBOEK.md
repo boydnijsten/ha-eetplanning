@@ -4,6 +4,14 @@ Kort verslag per werksessie: wat er gedaan is, wat getest is en wat openstaat. N
 
 Gebruikte termen: **gecommit** (staat op `main`), **CI** (geautomatiseerde tests in GitHub geslaagd), **getest in HA** (gecontroleerd in de echte Home Assistant van de eigenaar). Een release staat er alleen bij als die echt gepubliceerd is.
 
+## 13 december 2026 – Codex, taak 7
+
+- De sensor geeft een samenvatting en een revisie door. De kaarten en editors delen per HA-verbinding de volledige weergave uit `get_view`. De sensor ververst bij wijzigingen en om middernacht. Een herstart geeft een nieuwe revisie.
+- Een lege kaartinstelling voor de boodschappenlijst volgt nu de centrale keuze. Een expliciete lijst blijft voorrang krijgen.
+- Met 300 recepten en 500 producten was de compacte JSON van het testmodel 1.685 bytes, tegen 115.771 bytes voor de volledige weergave. Dit meet de gegevensomvang, niet de laadtijd van de Wall Display.
+- Gecontroleerd in een tijdelijke HA-installatie en in Chromium met nagebootste HA-antwoorden op 360 en 960 pixels. Drie kaarten en twee editors delen één aanvraag per revisie. De vorige stand blijft zichtbaar tijdens het laden.
+- Geen release. Op de installatie van de eigenaar draait bèta 5. De nieuwe sensor en kaarten moeten daar nog worden getest. Neem de wijziging van de sensorattributen en het herladen van het dashboard op in de volgende release notes.
+
 ## 13 december 2026 – Codex
 
 **Taak 6 afgerond.** De geïnstalleerde bèta 5 gaf via MCP het schema van `set_preferences` en een wijzigingsoverzicht bij een proef met `dry_run`. Met `get_data` zijn de namen en typen van 19 gebruikte voorkeuren gecontroleerd. De nieuwe validatie ondersteunt ook de 13 die in het oorspronkelijke ontwerp ontbraken.

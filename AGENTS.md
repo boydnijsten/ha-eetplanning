@@ -12,7 +12,7 @@ Open work is tracked in `docs/WERKPLANNING.md`. Pick the first open task unless 
 - `storage.py`: `Database` wraps `model` with an `asyncio.Lock`, HA `Store`, and the automatic minimum-stock sync to the to-do list.
 - `__init__.py`: registers every operation in `OPS` (plus `CATEGORY_OPS`) as an HA action taking a `payload` dict, and serves the card JS at `/eetplanning/eetplanning-card.js`.
 - `services.yaml`: action descriptions. Every new operation needs an entry here and in `OPS`.
-- `sensor.py`: `sensor.eetplanning_vandaag` (full view in attributes) and the freezer warning sensor.
+- `sensor.py`: `sensor.eetplanning_vandaag` (summary and revision, full view via `get_view`) and the freezer warning sensor.
 - `supermarkets/`: optional providers. `PROVIDERS` in `__init__.py`; each provider module implements `product_key(url)` and `parse(page, url)`. The common layer handles fetching, previews, duplicate checks and saving.
 - `eetplanning-card.js`: all Lovelace cards (daily, recipes, shopping) in one file, no build step. `EETPLANNING_CARD_VERSION` on line 1.
 

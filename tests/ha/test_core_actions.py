@@ -1,7 +1,8 @@
 """Integration checks for core actions with HA Core installed. Temporary store only."""
+from datetime import datetime, timedelta, timezone
 import tempfile
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
@@ -9,6 +10,7 @@ from homeassistant.exceptions import HomeAssistantError
 from custom_components import eetplanning
 from custom_components.eetplanning.const import DEFAULT_SHOPPING_ENTITY
 from custom_components.eetplanning.storage import Database
+from custom_components.eetplanning.sensor import MealSensor
 
 RECIPE = {"recipe_id": "testrecept", "name": "Testrecept"}
 
@@ -88,6 +90,73 @@ class CoreActions(unittest.IsolatedAsyncioTestCase):
         await reloaded.load()
         self.assertEqual(reloaded.get_data()["preferences"], patch)
         self.assertEqual(self.db.get_data()["preferences"], patch)
+
+    async def view(self):
+        return await self.hass.services.async_call(
+            "eetplanning", "get_view", {}, blocking=True, return_response=True
+        )
+
+    async def test_view_and_sensor_revisions(self):
+        original = (await self.view())["revision"]
+        await self.call("upsert_recipe", {**RECIPE, "dry_run": True})
+        self.assertEqual((await self.view())["revision"], original)
+        with patch.object(self.db.store, "async_save", side_effect=OSError("test")):
+            with self.assertRaises(OSError):
+                await self.db.mutate("upsert_recipe", RECIPE)
+        self.assertEqual((await self.view())["revision"], original)
+        await self.call("upsert_recipe", RECIPE)
+        full = await self.view()
+        self.assertNotEqual(full["revision"], original)
+        self.assertEqual(full["recipe_catalog"][0]["name"], RECIPE["name"])
+        small = MealSensor(self.db).extra_state_attributes
+        self.assertEqual(set(small), {"today", "tomorrow", "rolling_week", "expiring", "automatic_shopping",
+                                      "shopping_entity", "cellar_popup", "replenishment_error", "revision"})
+        self.assertEqual(small["revision"], full["revision"])
+        self.assertEqual(small["today"], full["today"])
+        self.assertNotIn("revision", self.db.get_data())
+        await self.call("set_supermarket", {"supermarket": "jumbo", "enabled": True}, response=False)
+        enabled = await self.view()
+        self.assertTrue(enabled["supermarkets"]["jumbo"]["enabled"])
+        self.assertNotEqual(enabled["revision"], full["revision"])
+        reloaded = Database(self.hass)
+        await reloaded.load()
+        self.assertNotEqual(reloaded.view()["revision"], enabled["revision"])
+
+    async def test_midnight_changes_revision_without_writes(self):
+        now = datetime(2026, 12, 31, 23, 59, tzinfo=timezone.utc)
+        with patch("custom_components.eetplanning.storage.dt_util.now", return_value=now) as clock:
+            before = self.db.view()
+            clock.return_value += timedelta(minutes=1)
+            after = self.db.view(compact=True)
+            self.assertNotEqual(before["revision"], after["revision"])
+            self.assertEqual(before["tomorrow"]["date"], after["today"]["date"])
+            self.assertEqual(after["revision"], self.db.view()["revision"])
+        self.assertIsNone(await self.db.store.async_load())
+
+    async def test_ledger_and_error_invalidate_view(self):
+        entity = self.db.shopping_entity
+        original = self.db.view()["revision"]
+        with self.assertLogs("custom_components.eetplanning.storage"):
+            await self.db.sync_replenishment()
+        failed = self.db.view()
+        self.assertNotEqual(failed["revision"], original)
+        self.assertTrue(failed["replenishment_error"])
+        await self.db.sync_replenishment()
+        self.assertEqual(failed["revision"], self.db.view()["revision"])
+        self.hass.states.async_set(entity, "0")
+        with patch.object(type(self.hass.services), "async_call", new=AsyncMock(return_value={entity: {"items": []}})):
+            await self.db.sync_replenishment()
+            recovered = self.db.view()
+            self.assertNotEqual(recovered["revision"], failed["revision"])
+            self.assertIsNone(recovered["replenishment_error"])
+            ledger = {"test": {"mode": "owned", "uid": "1", "expected": "item"}}
+            with patch("custom_components.eetplanning.storage.replenishment_step", return_value=(ledger, None)):
+                await self.db.sync_replenishment()
+                current = self.db.view(compact=True)
+                self.assertNotEqual(current["revision"], recovered["revision"])
+                self.assertEqual(current["automatic_shopping"], {"1": "item"})
+                await self.db.sync_replenishment()
+                self.assertEqual(current["revision"], self.db.view()["revision"])
 
     async def test_describe_actions(self):
         listing = await self.hass.services.async_call(

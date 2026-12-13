@@ -238,6 +238,10 @@ ACTIONS = {
     "get_data": {
         "description": "Return the stored database (recipes, plan, freezer, history, preferences, stock, products). Takes no payload.",
         "payload": None, "example": None},
+    "get_view": {
+        "description": "Return the full dashboard view, including revision, stock, products, prices, recipes, "
+                       "planning and freezer batches. Takes no payload. Compare revision with the meal sensor.",
+        "payload": None, "example": None},
     "get_category_settings": {
         "description": "Return categories, home category order, store profiles, default profile and shopping links. Takes no payload.",
         "payload": None, "example": None},

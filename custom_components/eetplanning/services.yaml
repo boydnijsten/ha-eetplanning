@@ -1,6 +1,12 @@
 get_data:
   name: Read meal database
   description: Return the stored database including recipes, plans, freezer batches, history, preferences and stock.
+get_view:
+  name: Dashboardgegevens ophalen
+  description: >-
+    Geeft de volledige weergave met revision, voorraad, prijzen, producten, receptenoverzicht,
+    planning en vriezer. Geen payload. Gebruik deze actie voor de gegevens die niet meer in
+    sensor.eetplanning_vandaag staan. Vraag opnieuw op als revision verandert.
 describe_actions:
   name: Describe action payloads
   description: "Optional payload: action (action name). Without payload returns all action names with a short description; with an action returns its JSON Schema (draft 2020-12) for the payload and a minimal example. Read-only; works before the integration is configured."

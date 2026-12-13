@@ -34,14 +34,15 @@ Eetplanning is a local Home Assistant custom integration for meal planning, reci
 ```yaml
 type: custom:eetplanning-card
 entity: sensor.eetplanning_vandaag
-shopping_entity: todo.eetplanning_boodschappen
 ```
 
-Replace the example entity IDs with those in your installation. No additional frontend integration is required.
+Use your actual sensor entity ID. Leave `shopping_entity` empty to follow the central list, or set it to override that choice on this card. No additional frontend integration is required.
 
 ### Updating
 
 Download the updated integration through HACS, restart Home Assistant and reload the dashboard. The resource URL stays the same. If a browser or embedded display retains old code, reload without cache. The frontend version is displayed in the card's dialogs.
+
+**Upgrade from v0.5.0-beta.5 and earlier.** Reload every dashboard and wall display after restarting Home Assistant. The sensor now carries a compact summary. Older cached cards may show incomplete data. Check any external templates that read the former `stock`, `products`, `recipe_catalog`, `week` or other detailed attributes. Use the response from `eetplanning.get_view` in a script, automation or trigger-based template where you previously read those attributes. No change to stored data is required.
 
 ## Using Eetplanning
 
@@ -81,7 +82,7 @@ Supported inventory adjustments and freezer withdrawals can be undone. Undo rest
 
 ### Storage locations
 
-Storage locations are a central list with stable IDs (`loc-…`), managed under **Algemene instellingen → Locaties** or with `upsert_storage_location`, `delete_storage_location` and `set_storage_location_order`. New installations start with Kelder, Keuken, Koelkast and Vriezer. Stock articles have an optional `storage_location` (name) and `storage_location_id`; renaming a location updates the name on its articles. A location in use can only be deleted with a replacement location or by explicitly clearing it. The sensor exposes `storage_locations` (ordered names) and `storage_location_records` (`id`, `name`, `icon`). Existing articles without a location remain unassigned. Location and category can be filtered independently. Management includes empty and unknown stock, supports direct quantity changes and location filters. There is no separate counting mode.
+Storage locations are a central list with stable IDs (`loc-…`), managed under **Algemene instellingen → Locaties** or with `upsert_storage_location`, `delete_storage_location` and `set_storage_location_order`. New installations start with Kelder, Keuken, Koelkast and Vriezer. Stock articles have an optional `storage_location` (name) and `storage_location_id`; renaming a location updates the name on its articles. A location in use can only be deleted with a replacement location or by explicitly clearing it. `get_view` returns `storage_locations` (ordered names) and `storage_location_records` (`id`, `name`, `icon`). Existing articles without a location remain unassigned. Location and category can be filtered independently. Management includes empty and unknown stock, supports direct quantity changes and location filters. There is no separate counting mode.
 
 An optional client-side cellar-door shortcut opens the stock popup filtered to Kelder after an observed open-to-closed door transition lasting at least three seconds. Configure the card with `cellar_door_entity` and either `cellar_user_id` (preferred) or `cellar_user_name` (exact Home Assistant display name); alternatively set the preferences object `cellar_popup: {entity_id, user_id}` or `{entity_id, user_name}` via MCP. Both a door entity and matching authenticated user are required. No trigger on initial page load, hidden page, other popup, active meal edit or busy card. The automatically opened popup closes after 60 seconds of inactivity by default. From v0.3.7, the visual Lovelace card editor also supports enabling/disabling the shortcut, selecting a binary sensor, entering the exact target user's display name or selecting the currently logged-in user's ID, and configuring the minimum open time (0–300 seconds) and inactivity timeout (0–3600 seconds, 0 disables auto-close). Optional YAML keys are `cellar_enabled`, `cellar_min_open_seconds`, and `cellar_timeout_seconds`; preferences support `enabled`, `min_open_seconds`, and `timeout_seconds`. Explicit card values override global preferences; legacy configurations without an enable flag keep their previous behavior. It only works while the dashboard card is mounted; it does not navigate or wake the display. Manual navigation remains available and does not automatically change inventory.
 
@@ -133,7 +134,7 @@ Stock quantity, purchase pack size and comparable content are independent:
 | `product_url` | Optional HTTP(S) product reference URL | null |
 | `ean` | Optional EAN/GTIN as a string, preserving leading zeros | null |
 
-The stock sensor exposes `unit_price` calculated as:
+The stock records in `get_view` include `unit_price`, calculated as follows.
 
 `package_price / (package_size × comparison_size)`
 
@@ -141,7 +142,7 @@ For the example above, a sixpack contains 9 liters, so its reference price is �
 
 For potatoes measured in kilograms, a step of 0.5 and a package size of 1 allow half-kilogram withdrawals from one-kilogram purchase packs. Set the comparison unit to kg and comparison size to 1.
 
-For a product stored in grams, such as a 600 g bag of pommes duchesse, set `package_size: 600`, `portion_size: 150`, `step: 150`, `comparison_unit: kg` and `comparison_size: 0.001`. A stock of 1,050 g corresponds to seven full portions and 1.75 reference bags. Package equivalents do not track individual opened or differently sized packages. The sensor exposes `package_equivalent`, `comparison_quantity`, `portions_available`, `portions_per_package` and `price_per_portion` as calculated values.
+For a product stored in grams, such as a 600 g bag of pommes duchesse, set `package_size: 600`, `portion_size: 150`, `step: 150`, `comparison_unit: kg` and `comparison_size: 0.001`. A stock of 1,050 g corresponds to seven full portions and 1.75 reference bags. Package equivalents do not track individual opened or differently sized packages. `get_view` returns `package_equivalent`, `comparison_quantity`, `portions_available`, `portions_per_package` and `price_per_portion` as calculated values.
 
 When changing a stock unit, existing quantities are not automatically converted. Check the quantity, minimum, target, step, portion and reference package size. Explicit product-to-stock conversion factors are cleared and must be reconfirmed.
 
@@ -167,12 +168,14 @@ Default entity IDs may differ depending on your installation.
 
 | Entity | Purpose |
 | --- | --- |
-| `sensor.eetplanning_vandaag` | Today's meal; attributes include today's and tomorrow's plans, the current calendar week (week) and a seven-day overview starting today (rolling_week), preparation tasks, stock, reference unit prices, shopping favorites, freezer batches, warnings and the central shopping list (`shopping_entity`). The attributes are not stored in the recorder history because of their size |
+| `sensor.eetplanning_vandaag` | Today's meal. Attributes include `today`, `tomorrow`, a compact `rolling_week` without ingredient lists, `expiring`, `replenishment_error`, `automatic_shopping`, `cellar_popup`, `shopping_entity` and `revision`. |
 | `sensor.eetplanning_vriezer_waarschuwing` | Number of freezer portions within or past the quality-date warning window; attributes include affected batches |
+
+Sensors refresh on changes and at local midnight. The meal registration button uses the display clock. Treat `revision` as an opaque token that also changes on reload, at midnight and when shopping sync errors change. A dry run leaves it unchanged. The three cards and their editors share a single `get_view` request per revision on the same dashboard connection. While refreshing, they retain the last complete view. If loading fails, the cards warn and retry after ten seconds.
 
 ## Home Assistant actions
 
-All actions are in the `eetplanning` domain. Except for `get_data`, `get_category_settings` and `get_supermarkets`, actions accept a `payload` object.
+All actions are in the `eetplanning` domain. Except for `get_data`, `get_view`, `get_category_settings` and `get_supermarkets`, actions accept a `payload` object.
 
 Every data-changing action in the table below accepts an optional `dry_run: true` inside its `payload`. Call it with `return_response: true`: the integration validates the payload and returns `{"dry_run": true, "changes": {...}}` without saving anything, signalling an update or touching the shopping list. `changes` lists, per section (such as `recipes`, `plan`, `stock`, `products`), the added, removed and changed keys. A normal call with `return_response: true` returns the same summary for the change it saved. Use a dry run to check a change from an assistant before applying it; it leaves no test data behind. The supermarket actions do not support `dry_run`; their preview step already saves nothing.
 
@@ -184,6 +187,7 @@ For custom assistant agreements, use the free-form `assistant_notes` object. Its
 
 | Action | Payload and behavior |
 | --- | --- |
+| `get_view` | No payload. Returns the full dashboard view including `revision`, inventory, calculated prices, products, recipe catalog, planning, shopping metadata, freezer and settings for the cards. |
 | `get_data` | No payload. Returns the stored database as an action response. |
 | `get_category_settings` | No payload. Returns categories, home category order, store profiles, default profile and shopping links. |
 | `describe_actions` | Optional `action` (action name). Without it, returns every action name with a short description; with it, returns that action's payload as a JSON Schema (draft 2020-12) plus a minimal example. Read-only, also works before the integration is configured. |
@@ -281,7 +285,14 @@ action: eetplanning.get_data
 response_variable: meal_data
 ```
 
-The raw database response contains stored records; normalized stock records and calculated unit prices are available in the meal sensor attributes.
+The raw database response contains stored records. For the normalized dashboard view, including calculated unit prices, use the following action in a script or automation.
+
+```yaml
+- action: eetplanning.get_view
+  response_variable: meal_view
+```
+
+Subsequent steps can use `{{ meal_view.stock }}` and `{{ meal_view.products }}`. MCP clients can call the same read-only action without a payload.
 
 ## Storage and external access
 
@@ -297,7 +308,7 @@ Built-in providers live under `custom_components/eetplanning/supermarkets/`. Reg
 
 Use `X.Y.Z-beta.N` (N starts at 1) for a public GitHub pre-release. The workflow adds `--prerelease` automatically and keeps the previous stable release as the latest stable version. Use `X.Y.Z` for a stable release. To opt in on Home Assistant 2026.12, go to Settings → Devices & services → Marketplace → Eetplanning. Enable the disabled **Pre-release** entity and turn its switch on. Back up before installing. Restart Home Assistant and reload the dashboard after updating.
 
-Run the standalone model and provider tests:
+Run the standalone model, provider and dashboard tests. With Node.js available, the Python suite also tests the card cache with 300 recipes and 500 products.
 
 ```sh
 python -m unittest discover -s tests

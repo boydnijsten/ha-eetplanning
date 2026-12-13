@@ -1737,16 +1737,20 @@ def months_ago(value, months):
     return date(year, month + 1, min(value.day, monthrange(year, month + 1)[1]))
 
 
-def snapshot(data, today, after_dinner=False):
+def snapshot(data, today, after_dinner=False, *, compact=False):
     d = date.fromisoformat(today)
     monday = d - timedelta(days=d.weekday())
 
-    def planned(when):
+    def planned(when, summary=False):
         entry = data["plan"].get(when)
         if not entry:
             return {"date": when, "name": None, "recipe_id": None, "done": False, "plan_identity": None, "started": False, "shopping_items": [], "stock_shortages": []}
         rid = entry["recipe_id"]
         r = data["recipes"].get(rid, {})
+        if summary:
+            return {"date": when, "name": r.get("name") or entry.get("label"), "recipe_id": rid,
+                    "done": when in data["history"], "started": plan_started(entry),
+                    "from_freezer": bool(entry.get("from_freezer")), **portion_plan(entry)}
         amounts = planned_stock_amounts(data, entry)
         requirements = [] if entry.get("from_freezer") else ingredient_requirements(r, entry)
         portions = portion_plan(entry)
@@ -1779,6 +1783,15 @@ def snapshot(data, today, after_dinner=False):
     freezer.sort(key=lambda x: (x["quality_date"], x["frozen_on"], x["batch_id"]))
     limit = (d + timedelta(days=14)).isoformat()
     preferences = data.get("preferences", {})
+    days = [(d + timedelta(days=i)).isoformat() for i in range(7)]
+    common = {
+        "today": planned(today), "tomorrow": planned(days[1]),
+        "cellar_popup": deepcopy(preferences.get("cellar_popup", {})),
+        "expiring": [x for x in freezer if x["quality_date"] <= limit],
+    }
+    if compact:
+        # Sensor updates must not build the product and recipe catalogs.
+        return {**common, "rolling_week": [planned(day, summary=True) for day in days]}
     stock = {name: priced_stock(data, name) for name in stock_names(data)}
     products = {key: product_view(product) for key, product in data.get("products", {}).items()}
     for name, record in stock.items():
@@ -1816,10 +1829,10 @@ def snapshot(data, today, after_dinner=False):
             "storage_locations": [loc["name"] for loc in location_records(data)],
             "storage_location_records": location_records(data),
             "meal_registration_from": None if registration_time(data) is None else "%02d:%02d" % registration_time(data),
-            "cellar_popup": deepcopy(preferences.get("cellar_popup", {})), "today": planned(today), "tomorrow": planned((d + timedelta(days=1)).isoformat()),
+            **common,
             "week": [planned((monday + timedelta(days=i)).isoformat()) for i in range(7)],
-            "rolling_week": [planned((d + timedelta(days=i)).isoformat()) for i in range(7)],
-            "freezer": freezer, "expiring": [x for x in freezer if x["quality_date"] <= limit],
+            "rolling_week": [common["today"], common["tomorrow"], *[planned(day) for day in days[2:]]],
+            "freezer": freezer,
             "after_dinner": after_dinner}
 
 

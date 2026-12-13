@@ -101,26 +101,14 @@ De eigenaar heeft op 12 december 2026 akkoord gegeven op de richting van deze dr
 - Een onbekende sleutel of ongeldige waarde blokkeert de hele wijziging. Oude velden blijven leesbaar via `get_data`. Er is geen migratie nodig.
 - De bestaande acties `describe_actions` en `dry_run` zijn via MCP op bèta 5 gecontroleerd. De nieuwe validatie is getest in een afzonderlijke HA-testomgeving.
 
-### 7. [ ] Minder data naar de dashboards
+### 7. [x] Minder data naar de dashboards
 
-Bouw dit pas na taak 2. Taak 2 lost het opslagprobleem op, deze taak de hoeveelheid verkeer naar de dashboards.
+*Stand 13 december 2026. Voltooid op main, nog niet gepubliceerd.*
 
-**Probleem.** `sensor.eetplanning_vandaag` zet de complete `view()` in zijn attributen. Daarin zitten alle voorraad, producten, de receptencatalogus, de planning, de vriezer en de categorie-instellingen. Home Assistant stuurt de attributen bij elke wijziging, en elk kwartier door de vaste verversing, naar ieder open dashboard, ook naar de Wall Display. Iedere kaart rendert dan opnieuw. Hoe meer recepten en producten, hoe zwaarder dat wordt.
-
-**Ontwerp.**
-
-1. **Een revisienummer.** `Database` houdt een `revision` bij die bij elke opgeslagen wijziging met 1 omhooggaat. Dat geldt ook voor wijzigingen aan de boodschappen-ledger en de supermarktacties. Het nummer hoeft niet bewaard te worden: na een herstart begint het opnieuw, met een willekeurig start-ID erbij, zodat kaarten een herstart ook als wijziging zien.
-2. **Leesactie `get_view`** (`SupportsResponse.ONLY`) die de volledige `view()` teruggeeft, met `revision`.
-3. **De sensor houdt alleen het kleine deel vast:** `today`, `tomorrow`, `rolling_week` (zonder ingrediëntenlijsten), `expiring`, `replenishment_error`, `automatic_shopping`, `cellar_popup`, `shopping_entity` en `revision`. Hiermee blijven bestaande automatiseringen en de dagweergave werken zonder extra verzoek.
-4. **De kaarten** halen bij het laden, en zodra `revision` verandert, één keer `get_view` op. Dat resultaat delen alle kaarten op dezelfde pagina via een gedeelde cache in de module, zodat drie kaarten niet drie keer ophalen. Gebruik daarna die gegevens in plaats van `state.attributes`. Wacht met renderen tot de gegevens binnen zijn. Toon tot die tijd de vorige stand, niet een lege kaart, om verspringen te voorkomen.
-5. **Haal de verversing per kwartier weg uit de sensor**, behalve waar de datum of avondgrens echt verandert. Ververs dus op middernacht. De registratieknop heeft al een eigen timer in de kaart.
-
-**Let op.**
-- ChatGPT kan nu de volledige view via de sensor lezen. Leg in de README en in `services.yaml` vast dat dit voortaan via `get_view` gaat. Noem het als wijziging in de eerstvolgende release notes.
-- Kaarten die nog een oude JS-versie uit de cache draaien, zien tijdelijk minder attributen. De kaart wordt al zonder cache geserveerd, maar meld in de release notes dat het dashboard herladen moet worden.
-- Test met een grote testdatabase, bijvoorbeeld 300 recepten en 500 producten, dat één wijziging precies één `get_view` per pagina oplevert.
-
-**Klaar als:** de sensorattributen klein zijn, alle kaarten gelijk werken met gegevens uit `get_view`, en er per wijziging één ophaalverzoek per open dashboard is. Of de Wall Display er merkbaar sneller van wordt, kan alleen de eigenaar zelf testen.
+- `sensor.eetplanning_vandaag` bevat een compacte samenvatting met `revision`. Gebruik `eetplanning.get_view` voor de volledige weergave. `get_data` blijft de opgeslagen gegevens leveren.
+- De kaarten en editors delen per dashboardverbinding één aanvraag per revisie. De test met 300 recepten en 500 producten controleert ook laat binnenkomende antwoorden en herstel na een fout.
+- **Bij de volgende release** opnemen in de release notes dat oude kaarten moeten worden herladen en dat templates of automatiseringen die gedetailleerde attributen gebruiken, naar `get_view` moeten overstappen.
+- **Na installatie** de eigen dashboards, winkelmodus en snelheid op de Wall Display controleren. De nieuwe code is nog niet op het apparaat van de eigenaar getest.
 
 ## Later, de eigenaar kiest eerst
 
